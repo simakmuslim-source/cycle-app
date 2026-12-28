@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { addDays, today as todayDay, toISO, type EpochDay } from '../../core/time';
 import * as repo from '../../db/repo';
 import { getProfile, setProfile } from '../../db/profile-store';
+import { summarizePack } from '../../core/pill';
 import { t } from '../strings';
 import { fullDateRu } from '../format';
 
@@ -77,10 +78,30 @@ export function PillScreen({ refreshKey, onChanged }: Props) {
     onChanged();
   };
 
+  const takenSet = new Set(Object.entries(states).filter(([, v]) => v).map(([k]) => k));
+  const missedSet = new Set(Object.entries(states).filter(([, v]) => !v).map(([k]) => k));
+  const summary = summarizePack({
+    packStart,
+    schemeStr,
+    taken: takenSet,
+    missed: missedSet,
+    todayDay: now,
+  });
+
   return (
     <main className="screen" data-testid="pill-screen">
       <h1>{t('pill.title')}</h1>
       {!isCoc && <p className="muted">{t('pill.onlyCoc')}</p>}
+
+      {summary?.missedYesterday && (
+        <section className="card card--danger" role="alert">
+          <p>{t('pill.missedYesterday')}</p>
+          <p className="muted">{t('pill.noMedicalAdvice')}</p>
+        </section>
+      )}
+      {summary && summary.overdueUnmarked.length > 0 && (
+        <p className="warn-text">{t('pill.overdue', { n: summary.overdueUnmarked.length })}</p>
+      )}
 
       <section className="card">
         <label className="field">
@@ -124,6 +145,22 @@ export function PillScreen({ refreshKey, onChanged }: Props) {
         </button>
         <p className="muted">{t('pill.newPackHint')}</p>
         <p className="muted">{t('pill.scheme', { active: cfg.active, break: cfg.breakDays })}</p>
+        {summary && (
+          <>
+            <p>{t('pill.summary', { taken: summary.takenCount, missed: summary.missedCount })}</p>
+            {summary.todayKind === 'active' && summary.todayIndex !== null && (
+              <p>{t('pill.todayActive', { n: summary.todayIndex + 1, active: cfg.active })}</p>
+            )}
+            {summary.todayKind === 'break' && summary.todayIndex !== null && (
+              <p>
+                {t('pill.todayBreak', { n: summary.todayIndex - cfg.active + 1, break: cfg.breakDays })}
+              </p>
+            )}
+            {summary.daysLeftInPack !== null && (
+              <p className="muted">{t('pill.progress', { n: summary.daysLeftInPack })}</p>
+            )}
+          </>
+        )}
       </section>
 
       <section className="card">
