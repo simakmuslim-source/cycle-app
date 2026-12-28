@@ -13,9 +13,11 @@ describe('core/time', () => {
   test('ISO ↔ EpochDay — тождество', () =>
     fc.assert(
       fc.property(
-        fc.date({ min: new Date('1990-01-01'), max: new Date('2100-12-31') }),
+        // Целочисленный генератор вместо fc.date: тот в этой версии fast-check
+        // может дать Invalid Date, на которой тест падал со seed-dependent ошибкой.
+        fc.integer({ min: toEpochDay('1990-01-01'), max: toEpochDay('2100-12-31') }),
         (d) => {
-          const iso = d.toISOString().slice(0, 10);
+          const iso = toISO(d as EpochDay);
           expect(toISO(toEpochDay(iso))).toBe(iso);
         },
       ),

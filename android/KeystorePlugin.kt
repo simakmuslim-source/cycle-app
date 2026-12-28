@@ -53,9 +53,6 @@ class KeystorePlugin : Plugin() {
     @PluginMethod
     fun unwrap(call: PluginCall) {
         val buf = Base64.decode(call.getString("wrapped"), Base64.NO_WRAP)
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.ENCRYPT_MODE, key())
-        }
         // IV хранится префиксом в wrapped (12 байт), как в wrap() выше.
         val iv = buf.copyOfRange(0, 12)
         val spec = GCMParameterSpec(128, iv)
