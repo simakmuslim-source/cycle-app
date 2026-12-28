@@ -16,6 +16,12 @@ import com.getcapacitor.annotation.CapacitorPlugin
  * один alias с MAIN/LAUNCHER, остальные отключены — иначе на рабочем столе
  * появятся дубликаты. Данные приложения при смене иконки не затрагиваются.
  *
+ * Состояния задаются ТОЛЬКО явно: ENABLED целевому alias и DISABLED
+ * остальным. COMPONENT_ENABLED_STATE_DEFAULT возвращал бы значение
+ * android:enabled из манифеста и на части лаунчеров после обновления
+ * даёт 0 или 2 активных alias. Перепланирование напоминаний не нужно:
+ * LaunchTarget всегда указывает на реальную MainActivity.
+ *
  * Интерфейс JS — src/platform/stealth.ts. Имена alias здесь и в манифесте
  * должны совпадать буквально.
  */
@@ -39,8 +45,9 @@ class StealthPlugin : Plugin() {
         try {
             val pm = context.packageManager
             val pkg = context.packageName
-            // Сначала включаем целевой, затем выключаем остальные: между
-            // операциями всегда есть хотя бы один включённый LAUNCHER-alias.
+            // Сначала включаем целевой, затем явно выключаем остальные:
+            // между операциями всегда есть хотя бы один включённый
+            // LAUNCHER-alias, а в конце — ровно один.
             pm.setComponentEnabledSetting(
                 ComponentName(pkg, pkg + target),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,

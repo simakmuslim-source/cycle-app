@@ -407,7 +407,20 @@ export function buildDoctorPdf(
       else if (ins.kind === 'longPeriod') push(`Месячные в среднем ${ins.avg} дн.`);
       else if (ins.kind === 'outsideFigo') push(`Средняя длина ${ins.median} дн. — вне типичного диапазона 24–38.`);
       else if (ins.kind === 'delayed') push(`Задержка относительно обычной длины: ${ins.days} дн.`);
-      else if (ins.kind === 'symptomCorrelation') push(`Симптом «${ins.symptom}» чаще всего отмечен со смещением ${ins.offset} дн. от начала цикла (${Math.round(ins.share * 100)}% циклов с записями).`);
+      else if (ins.kind === 'symptomCorrelation') {
+        // При n<6 голый процент не печатаем: «100%» при n=3 — шум.
+        // Только «k из n циклов с записями · уверенность» (Wilson LB).
+        const conf =
+          ins.confidence === 'high'
+            ? 'высокая уверенность'
+            : ins.confidence === 'medium'
+              ? 'средняя уверенность'
+              : 'низкая уверенность';
+        const basis = ins.safePercent
+          ? `${Math.round(ins.share * 100)}% · ${ins.cycles} циклов с записями`
+          : `${ins.hits} из ${ins.cycles} циклов с записями`;
+        push(`Симптом «${ins.symptom}» чаще всего отмечен со смещением ${ins.offset} дн. от начала цикла (${basis} · ${conf}).`);
+      }
     }
   }
   push('');

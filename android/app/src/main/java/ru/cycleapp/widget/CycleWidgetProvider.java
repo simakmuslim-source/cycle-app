@@ -1,21 +1,22 @@
 package ru.cycleapp.widget;
 
-import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.widget.RemoteViews;
 
-import ru.cycleapp.app.MainActivity;
+import ru.cycleapp.app.LaunchTarget;
 import ru.cycleapp.app.R;
 
 /**
  * Домашний виджет цикла. Отображает только готовые строки из SharedPreferences:
  * их готовит JS-слой с учётом нейтрального режима (без утечки темы на локскрин).
  * Сам провайдер базу данных не читает и ничего не знает о данных приложения.
+ *
+ * Тап открывает реальную MainActivity через LaunchTarget: цель не зависит
+ * от того, какой activity-alias сейчас включён стелс-иконкой.
  */
 public class CycleWidgetProvider extends AppWidgetProvider {
 
@@ -50,12 +51,7 @@ public class CycleWidgetProvider extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_cycle);
         views.setTextViewText(R.id.widget_title, title);
         views.setTextViewText(R.id.widget_body, body);
-        Intent open = new Intent(context, MainActivity.class);
-        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        PendingIntent pi = PendingIntent.getActivity(
-                context, 0, open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        views.setOnClickPendingIntent(R.id.widget_root, pi);
+        views.setOnClickPendingIntent(R.id.widget_root, LaunchTarget.INSTANCE.pending(context, 0));
         return views;
     }
 }

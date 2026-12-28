@@ -1,6 +1,6 @@
 import { CFG } from './config';
 import { addDays, type EpochDay } from '../time';
-import { deriveLengths } from './lengths';
+import { deriveLengths, uniqueStarts } from './lengths';
 
 export type Mode = 'natural' | 'coc' | 'postpartum' | 'perimenopause';
 export type Status = 'ok' | 'cold' | 'irregular' | 'delayed' | 'no-forecast';
@@ -29,10 +29,12 @@ const median = (a: number[]): number => {
 const emptyExplain = { n: 0, center: 0, sigma: 0, halfWidth: 0 };
 
 /**
- * Прогноз следующего начала цикла.
- * Центр — медиана последних 6 валидных длин (устойчива к выбросам и пропускам).
- * Интервал калиброван на синтетическом бэктесте (~80% покрытие, см. scripts/backtest.ts).
+ * Прогноз следующего начала цикла (cycle-1.1.0).
+ * Центр — медиана последних валидных длин (устойчива к выбросам и пропускам).
+ * Режим perimenopause: окно 12, K=1.8, порог нерегулярности 10 (см. CFG).
+ * Интервал калиброван на синтетическом бэктесте (см. scripts/backtest.ts).
  * Овуляция — оценка по календарю (nextStart − luteal), не факт овуляции.
+ * Дубликаты дат начал схлопываются до расчёта (см. lengths.ts).
  */
 export function predict(input: {
   starts: EpochDay[];
@@ -48,17 +50,23 @@ export function predict(input: {
     return { ...base, status: 'no-forecast', explain: { ...emptyExplain } };
   }
 
-  const lengths = deriveLengths(starts);
-  const v = lengths.slice(-CFG.WINDOW);
+  const peri = mode === 'perimenopause' ? CFG.PERIMENOPAUSE : null;
+  const window = peri ? peri.WINDOW : CFG.WINDOW;
+  const kCoef = peri ? peri.K : CFG.K;
+  const irregularSd = peri ? peri.IRREGULAR_SD : CFG.IRREGULAR_SD;
+
+  const uniq = uniqueStarts(starts);
+  const lengths = deriveLengths(uniq);
+  const v = lengths.slice(-window);
   const n = v.length;
   const center = n ? median(v) : fallbackLength;
   const sd =
     n > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - center) ** 2, 0) / (n - 1)) : 3;
   const mad = n > 1 ? 1.4826 * median(v.map((x) => Math.abs(x - center))) : 3;
   const sigma = Math.max(mad, sd);
-  const halfWidth = Math.round(Math.max(CFG.FLOOR, CFG.K * sigma) * (n < 3 ? CFG.COLD : 1));
+  const halfWidth = Math.round(Math.max(CFG.FLOOR, kCoef * sigma) * (n < 3 ? CFG.COLD : 1));
 
-  const last = starts.length ? [...starts].sort((a, b) => a - b).at(-1) : undefined;
+  const last = uniq.at(-1);
   if (last === undefined) {
     return { ...base, status: 'cold', explain: { n: 0, center, sigma: 3, halfWidth } };
   }
@@ -70,7 +78,7 @@ export function predict(input: {
   const delayDays = Math.max(0, now - to);
 
   const status: Status =
-    delayDays > 0 ? 'delayed' : n < 3 ? 'cold' : sd > CFG.IRREGULAR_SD ? 'irregular' : 'ok';
+    delayDays > 0 ? 'delayed' : n < 3 ? 'cold' : sd > irregularSd ? 'irregular' : 'ok';
 
   return {
     ...base,

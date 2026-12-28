@@ -48,7 +48,18 @@ export type Insight =
   | { kind: 'longPeriod'; avg: number }
   | { kind: 'outsideFigo'; median: number }
   | { kind: 'delayed'; days: number }
-  | { kind: 'symptomCorrelation'; symptom: string; offset: number; share: number; cycles: number };
+  | {
+      kind: 'symptomCorrelation';
+      symptom: string;
+      offset: number;
+      share: number;
+      cycles: number;
+      hits: number;
+      confidence: Confidence;
+      safePercent: boolean;
+    };
+
+export type Confidence = 'low' | 'medium' | 'high';
 
 export interface SymptomCorrelation {
   symptom: string;
@@ -58,6 +69,40 @@ export interface SymptomCorrelation {
   share: number;
   /** Сколько циклов с записями дней вошло в знаменатель (общий для всех симптомов). */
   cycles: number;
+  /** Сколько циклов с записями попало в симптом на этом смещении (числитель). */
+  hits: number;
+  /** Уверенность по нижней границе Уилсона: подпись, а не новый гейт. */
+  confidence: Confidence;
+  /** Голый процент печатаем только при n>=6; при меньшем n — «k из n». */
+  safePercent: boolean;
+}
+
+/** Нижняя граница 95% интервала Уилсона для доли k/n. */
+export function wilsonLowerBound(k: number, n: number, z = 1.96): number {
+  if (n <= 0) return 0;
+  const p = k / n;
+  const z2 = z * z;
+  const centre = p + z2 / (2 * n);
+  const margin = z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n);
+  return Math.max(0, (centre - margin) / (1 + z2 / n));
+}
+
+/**
+ * Описание корреляции: гейт n>=3 и share>=0.6 НЕ меняется — добавляется
+ * только подпись уверенности. При n<6 голый процент небезопасен:
+ * «100%» при n=3 — это шум, поданный как результат.
+ */
+export function describeCorrelation(
+  k: number,
+  n: number,
+  minCycles = 3,
+  threshold = 0.6,
+): { show: boolean; share: number; k: number; n: number; confidence: Confidence; safePercent: boolean } {
+  const share = n > 0 ? k / n : 0;
+  const show = n >= minCycles && share >= threshold;
+  const lb = wilsonLowerBound(k, n);
+  const confidence: Confidence = n >= 6 && lb >= 0.4 ? 'high' : lb >= 0.25 ? 'medium' : 'low';
+  return { show, share, k, n, confidence, safePercent: n >= 6 };
 }
 
 const WINDOW = 12;
@@ -204,9 +249,17 @@ export function analyze(
     if (cyclesWithRecords >= 3) {
       for (const [symptom, perOff] of hits) {
         for (const [offset, n] of perOff) {
-          const share = n / cyclesWithRecords;
-          if (n >= 3 && share >= 0.6) {
-            correlations.push({ symptom, offset, share: Math.round(share * 100) / 100, cycles: cyclesWithRecords });
+          const d = describeCorrelation(n, cyclesWithRecords);
+          if (d.show) {
+            correlations.push({
+              symptom,
+              offset,
+              share: Math.round(d.share * 100) / 100,
+              cycles: cyclesWithRecords,
+              hits: n,
+              confidence: d.confidence,
+              safePercent: d.safePercent,
+            });
           }
         }
       }
@@ -234,6 +287,9 @@ export function analyze(
           offset: c.offset,
           share: c.share,
           cycles: c.cycles,
+          hits: c.hits,
+          confidence: c.confidence,
+          safePercent: c.safePercent,
         }),
       ),
     ],

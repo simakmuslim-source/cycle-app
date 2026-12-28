@@ -8,18 +8,20 @@
  * на диск: после перезапуска приложения автобэкап сам не сработает —
  * нужно ввести фразу заново (это сознательный компромисс безопасности).
  *
- * Имя файла: cycle-backup-YYYY-MM-DD.json (дата — локальная). Нативная
- * сторона оставляет последние 3 таких файла в папке.
+ * Имя файла строит нативная сторона: нейтральное journal-<дата>-<nonce>.dat
+ * (MIME application/octet-stream), уникальное на каждый запуск, поэтому
+ * повторная запись в тот же день не усекает прежнюю копию. Нативная
+ * сторона перечитывает и проверяет записанное ДО ротации и оставляет
+ * последние 3 валидные копии; чужие файлы в папке не удаляет.
  */
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { exportBackup } from '../db/crypto';
-import { toISO, today } from '../core/time';
 
 interface BackupNative {
   pickFolder(): Promise<{ uri: string | null; cancelled: boolean }>;
   status(): Promise<{ configured: boolean; accessible: boolean; uri: string | null }>;
   clearFolder(): Promise<{ ok: boolean }>;
-  writeBackup(p: { content: string; name: string }): Promise<{ ok: boolean; name: string }>;
+  writeBackup(p: { content: string }): Promise<{ ok: boolean; name: string }>;
 }
 
 const native = registerPlugin<BackupNative>('CycleBackup');
@@ -67,11 +69,6 @@ export async function clearBackupFolder(): Promise<void> {
   await native.clearFolder();
 }
 
-/** Имя файла автобэкапа по локальной дате: cycle-backup-2027-03-05.json. */
-export function autobackupFileName(day: number = today()): string {
-  return `cycle-backup-${toISO(day as never)}.json`;
-}
-
 /**
  * Записать зашифрованную копию в выбранную папку. passphrase нужен,
  * потому что файл шифруется тем же конвертом, что и ручной бэкап:
@@ -81,7 +78,6 @@ export function autobackupFileName(day: number = today()): string {
 export async function writeAutobackup(passphrase: string): Promise<string> {
   if (!isNative()) throw new Error('backup: автобэкап доступен только в приложении');
   const file = await exportBackup(passphrase);
-  const name = autobackupFileName();
-  await native.writeBackup({ content: JSON.stringify(file), name });
-  return name;
+  const r = await native.writeBackup({ content: JSON.stringify(file) });
+  return r.name;
 }

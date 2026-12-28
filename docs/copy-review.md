@@ -115,6 +115,10 @@
 | `analytics.generated` | Аналитика | «не диагноз» | review | 28.12.2026 |
 | `analytics.disclaimer` | Аналитика | «не диагноз» | review | 28.12.2026 |
 | `analytics.correlation` | Аналитика | «не диагноз», порог поддержки | review | 28.12.2026 |
+| `analytics.correlationSafe` | Аналитика | «не диагноз», k из n при n<6, без голого процента | review | 28.12.2026 |
+| `analytics.confidence.low` | Аналитика | подпись уверенности Wilson LB | review | 28.12.2026 |
+| `analytics.confidence.medium` | Аналитика | подпись уверенности Wilson LB | review | 28.12.2026 |
+| `analytics.confidence.high` | Аналитика | подпись уверенности Wilson LB | review | 28.12.2026 |
 | `analytics.corrBefore` | Аналитика | нейтральные формулировки смещения | review | 28.12.2026 |
 | `analytics.corrOn` | Аналитика | нейтральные формулировки смещения | review | 28.12.2026 |
 | `analytics.corrAfter` | Аналитика | нейтральные формулировки смещения | review | 28.12.2026 |

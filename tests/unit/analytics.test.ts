@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { analyze } from '../../src/core/analytics';
+import { analyze, describeCorrelation, wilsonLowerBound } from '../../src/core/analytics';
 import { buildDoctorPdf } from '../../src/core/pdf';
 import { toEpochDay, addDays, type EpochDay } from '../../src/core/time';
 import type { Payload } from '../../src/core/types';
@@ -220,5 +220,55 @@ describe('analytics: корреляции симптомов', () => {
     ];
     const a = analyze(periods, days, toEpochDay('2027-03-10'));
     expect(a.insights.some((i) => i.kind === 'symptomCorrelation')).toBe(false);
+  });
+
+  // Таблица аудита (патч 4): гейт 3/0.6 не меняется, меняется только подпись.
+  test.each([
+    // k, n, show, confidence, safePercent
+    [3, 5, true, 'low', false],
+    [3, 6, false, 'low', true],
+    [6, 6, true, 'high', true],
+    [12, 20, true, 'medium', true],
+    [3, 3, true, 'medium', false],
+    [1, 3, false, 'low', false],
+  ])('describeCorrelation k=%i n=%i → show=%s conf=%s safe=%s', (k, n, show, confidence, safePercent) => {
+    const d = describeCorrelation(k, n);
+    expect(d.show).toBe(show);
+    expect(d.confidence).toBe(confidence);
+    expect(d.safePercent).toBe(safePercent);
+    expect(d.k).toBe(k);
+    expect(d.n).toBe(n);
+  });
+
+  test('wilsonLowerBound: опорные значения таблицы аудита', () => {
+    expect(wilsonLowerBound(3, 5)).toBeCloseTo(0.23, 2);
+    expect(wilsonLowerBound(6, 6)).toBeCloseTo(0.61, 2);
+    expect(wilsonLowerBound(12, 20)).toBeCloseTo(0.39, 2);
+    expect(wilsonLowerBound(0, 0)).toBe(0);
+    expect(wilsonLowerBound(3, 3)).toBeCloseTo(0.44, 2);
+  });
+
+  test('корреляция несёт hits/confidence/safePercent в insight', () => {
+    const periods = [
+      { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },
+      { start: toEpochDay('2027-01-29'), end: toEpochDay('2027-02-02') },
+      { start: toEpochDay('2027-02-26'), end: toEpochDay('2027-03-02') },
+      { start: toEpochDay('2027-03-26'), end: toEpochDay('2027-03-30') },
+    ];
+    const days = [
+      { t: 'day' as const, v: 1 as const, date: '2026-12-30' as const, symptoms: ['Головная боль'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-01-27' as const, symptoms: ['Головная боль'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-02-24' as const, symptoms: ['Головная боль'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-03-24' as const, symptoms: ['Головная боль'] },
+    ];
+    const a = analyze(periods, days, toEpochDay('2027-04-01'));
+    const ins = a.insights.find((i) => i.kind === 'symptomCorrelation');
+    expect(ins?.kind).toBe('symptomCorrelation');
+    if (ins?.kind === 'symptomCorrelation') {
+      expect(ins.hits).toBe(4);
+      expect(ins.cycles).toBe(4);
+      expect(ins.safePercent).toBe(false); // n=4 < 6: голый процент запрещён
+      expect(ins.confidence).toBe('medium'); // Wilson LB(4/4)≈0.51
+    }
   });
 });

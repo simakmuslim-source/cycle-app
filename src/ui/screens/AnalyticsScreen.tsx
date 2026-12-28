@@ -35,6 +35,15 @@ function insightText(ins: Insight): string {
           : ins.offset === 0
             ? t('analytics.corrOn')
             : t('analytics.corrAfter', { n: ins.offset });
+      if (!ins.safePercent) {
+        return t('analytics.correlationSafe', {
+          symptom: ins.symptom,
+          when,
+          hits: ins.hits,
+          cycles: ins.cycles,
+          confidence: t(`analytics.confidence.${ins.confidence}`),
+        });
+      }
       return t('analytics.correlation', {
         symptom: ins.symptom,
         when,
