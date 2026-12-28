@@ -102,6 +102,34 @@ describe('notify-plan: цикл', () => {
     });
     expect(noForecast).toEqual([]);
   });
+
+  test('цель «беременность» подавляет цикл-напоминание, но не таблетки', () => {
+    const now = new Date(2027, 2, 1, 8, 0);
+    const cyclePlan = buildPlan({
+      forecast: forecast({ from: d('2027-03-10'), nextStart: d('2027-03-13') }),
+      settings: { ...SETTINGS, cycleEnabled: true },
+      pack: null,
+      takenPills: new Set(),
+      todayDay: d('2027-03-01'),
+      now,
+      texts: TEXTS,
+      goal: 'pregnancy',
+    });
+    expect(cyclePlan).toEqual([]);
+
+    const pillPlan = buildPlan({
+      forecast: forecast({ mode: 'coc', status: 'no-forecast' }),
+      settings: { ...SETTINGS, pillEnabled: true },
+      pack: { start: '2027-03-01', scheme: '21+7' },
+      takenPills: new Set(),
+      todayDay: d('2027-03-01'),
+      now,
+      texts: TEXTS,
+      goal: 'pregnancy',
+    });
+    expect(pillPlan.length).toBeGreaterThan(0);
+    expect(pillPlan.every((p) => p.kind === 'pill')).toBe(true);
+  });
 });
 
 describe('notify-plan: таблетки', () => {

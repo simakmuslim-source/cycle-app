@@ -7,6 +7,8 @@
  * - нейтральный режим → только пара «Напоминание / Загляните в заметки»,
  *   независимо от остальных данных. Виджет виден любому, кто смотрит на экран,
  *   поэтому по умолчанию включён именно нейтральный режим.
+ * - цель «Беременность» → тоже нейтральный текст: сам факт беременности
+ *   на главном экране не раскрываем, даже если нейтральный режим выключен.
  * Отправкой в Android занимается src/platform/widget.ts.
  */
 import type { Forecast } from './cycle/predict';
@@ -57,14 +59,15 @@ export function buildWidgetData(input: {
   nextStartText: string | null;
   pill: PackSummary | null;
   texts: WidgetTexts;
+  goal?: 'cycle' | 'planning' | 'pregnancy';
 }): WidgetData {
-  const { settings, texts } = input;
+  const { settings, texts, goal } = input;
 
   if (!settings.enabled) return { title: '', body: '' };
 
-  // Нейтральный режим перекрывает всё: тема не должна утекать на экран,
-  // который видит посторонний человек.
-  if (settings.neutral) {
+  // Нейтральный режим и цель «Беременность» перекрывают всё: тема не должна
+  // утекать на экран, который видит посторонний человек.
+  if (settings.neutral || goal === 'pregnancy') {
     return { title: clip(texts.neutralTitle), body: clip(texts.neutralBody) };
   }
 

@@ -111,6 +111,8 @@ export function pillDays(
  *   только если время ещё не прошло и прогноз существует.
  * - pill: по одному на каждый будущий активный день упаковки в pillTime;
  *   только в режиме coc (расписание задаёт упаковка, не цикл).
+ * - goal 'pregnancy': цикл не планируется вовсе (прогноз при беременности
+ *   не показывается и на экране «Сегодня»); таблетки не затрагиваются.
  */
 export function buildPlan(input: {
   forecast: Forecast;
@@ -120,11 +122,17 @@ export function buildPlan(input: {
   todayDay: EpochDay;
   now: Date;
   texts: NotifyTexts;
+  goal?: 'cycle' | 'planning' | 'pregnancy';
 }): PlannedNotification[] {
-  const { forecast, settings, pack, takenPills, todayDay: td, now, texts } = input;
+  const { forecast, settings, pack, takenPills, todayDay: td, now, texts, goal } = input;
   const plan: PlannedNotification[] = [];
 
-  if (settings.cycleEnabled && forecast.from !== undefined && forecast.nextStart !== undefined) {
+  if (
+    goal !== 'pregnancy' &&
+    settings.cycleEnabled &&
+    forecast.from !== undefined &&
+    forecast.nextStart !== undefined
+  ) {
     const day = addDays(forecast.from, -settings.cycleLeadDays);
     const at = atLocalTime(day, settings.cycleTime);
     if (at.getTime() > now.getTime()) {

@@ -69,6 +69,25 @@ describe('widget: приватность', () => {
     expect(`${out.title} ${out.body}`).not.toMatch(LEAK);
   });
 
+  test('цель «беременность» форсит нейтральный текст даже без нейтрального режима', () => {
+    const out = buildWidgetData({
+      ...base,
+      settings: { enabled: true, neutral: false },
+      goal: 'pregnancy',
+    });
+    expect(out).toEqual({ title: 'Напоминание', body: 'Загляните в заметки' });
+    expect(`${out.title} ${out.body}`).not.toMatch(LEAK);
+
+    const coc = buildWidgetData({
+      ...base,
+      settings: { enabled: true, neutral: false },
+      goal: 'pregnancy',
+      forecast: forecast({ mode: 'coc', status: 'no-forecast' }),
+      pill: pack({ missedYesterday: true }),
+    });
+    expect(`${coc.title} ${coc.body}`).not.toMatch(LEAK);
+  });
+
   test('property: нейтральный режим не течёт при любых входных текстах', () => {
     fc.assert(
       fc.property(

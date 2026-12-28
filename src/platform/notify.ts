@@ -144,6 +144,7 @@ export async function syncNotifications(): Promise<{ exactWarning: boolean }> {
       takenPills: taken,
       todayDay: todayDay(),
       now: new Date(),
+      goal: profile.goal,
       texts: {
         cycleTitle: tStatic(profile.notify.neutral ? 'notify.neutralTitle' : 'notify.normalTitle'),
         cycleBody: tStatic(profile.notify.neutral ? 'notify.neutralBody' : 'notify.normalBody'),

@@ -108,6 +108,7 @@ export async function syncWidget(): Promise<void> {
       phaseText,
       nextStartText,
       pill,
+      goal: profile.goal,
       texts: {
         neutralTitle: tStatic('notify.neutralTitle'),
         neutralBody: tStatic('notify.neutralBody'),
@@ -140,4 +141,3 @@ export async function clearWidget(): Promise<void> {
     // Уже очищено или платформа недоступна.
   }
 }
-

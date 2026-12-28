@@ -113,6 +113,11 @@ export function SettingsScreen({
     }
     await setProfile(next);
     setProfileState(next);
+    // Смена цели/режима/упаковки влияет на план уведомлений и виджет:
+    // например, цель «Беременность» должна сразу убрать цикл-напоминание
+    // и увести виджет в нейтральный текст, а не ждать следующего входа.
+    await syncNotifications();
+    await syncWidget();
     setNotice(t('settings.saved'));
     onChanged();
   };
