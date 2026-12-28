@@ -59,5 +59,14 @@ if (path.endsWith('src/main/AndroidManifest.xml')) {
     process.exit(1);
   }
 }
-console.log(`manifest ok (${path}): сеть отсутствует, виджет объявлен`);
+// FLAG_SECURE: скриншоты и превью в recents не должны раскрывать содержимое.
+const mainActivity = readFileSync(
+  'android/app/src/main/java/ru/cycleapp/app/MainActivity.java',
+  'utf8',
+);
+if (!mainActivity.includes('FLAG_SECURE')) {
+  console.error('manifest: FLAG_SECURE отсутствует в MainActivity');
+  process.exit(1);
+}
+console.log(`manifest ok (${path}): сеть отсутствует, виджет объявлен, FLAG_SECURE на месте`);
 void globSync;
