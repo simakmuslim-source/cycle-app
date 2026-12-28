@@ -25,6 +25,15 @@ export type Payload =
       };
       /** Настройки домашнего виджета — тоже в зашифрованной записи профиля. */
       widget?: { enabled: boolean; neutral: boolean };
+      /**
+       * SAF-автобэкап (Sprint 9): включение и факт выбора папки.
+       * Сам URI папки живёт в нативных SharedPreferences плагина —
+       * в профиле только флаг, чтобы UI знал, что папка когда-то выбрана.
+       * Парольная фраза на диск не пишется никогда.
+       */
+      autobackup?: { enabled: boolean; folderChosen: boolean };
+      /** Режим иконки на рабочем столе (activity-alias): default/calc/notes. */
+      iconMode?: 'default' | 'calc' | 'notes';
       /** Начало текущей упаковки КОК (ISO) и её схема — источник расписания таблеток. */
       pack?: { start: ISODate; scheme: string };
     };

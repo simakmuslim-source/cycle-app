@@ -77,5 +77,38 @@ if (!keystoreKt.includes('KeyPermanentlyInvalidatedException') || !keystoreKt.in
   console.error('manifest: KeystorePlugin должен помечать инвалидацию ключа');
   process.exit(1);
 }
+// Sprint 9: стелс-иконка через activity-alias. Базовая Activity не должна
+// нести LAUNCHER (иначе дубли ярлыков), alias ровно три, включён по умолчанию
+// только обычный. Нативные плагины бэкапа/стельса регистрируются в MainActivity.
+if (path.endsWith('src/main/AndroidManifest.xml')) {
+  const requiredAlias = [
+    'MainActivityDefault',
+    'MainActivityCalc',
+    'MainActivityNotes',
+    'ic_launcher_calc',
+    'ic_launcher_notes',
+    'app_name_calc',
+    'app_name_notes',
+  ];
+  const missingAlias = requiredAlias.filter((r) => !m.includes(r));
+  if (missingAlias.length) {
+    console.error('manifest: нет alias стелс-иконок:', missingAlias.join(', '));
+    process.exit(1);
+  }
+  if (!mainActivity.includes('BackupPlugin') || !mainActivity.includes('StealthPlugin')) {
+    console.error('manifest: BackupPlugin/StealthPlugin не зарегистрированы в MainActivity');
+    process.exit(1);
+  }
+  const stealthKt = readFileSync(
+    'android/app/src/main/java/ru/cycleapp/stealth/StealthPlugin.kt',
+    'utf8',
+  );
+  for (const alias of ['MainActivityDefault', 'MainActivityCalc', 'MainActivityNotes']) {
+    if (!stealthKt.includes(alias)) {
+      console.error('manifest: StealthPlugin не знает alias', alias);
+      process.exit(1);
+    }
+  }
+}
 console.log(`manifest ok (${path}): сеть отсутствует, виджет объявлен, FLAG_SECURE на месте`);
 void globSync;

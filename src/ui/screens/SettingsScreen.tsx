@@ -19,6 +19,15 @@ import { buildCalendarIcs } from '../../core/ics';
 import { predict } from '../../core/cycle/predict';
 import { today as todayDay, addDays, type EpochDay } from '../../core/time';
 import { clearWidget, syncWidget } from '../../platform/widget';
+import {
+  backupStatus,
+  pickBackupFolder,
+  clearBackupFolder,
+  writeAutobackup,
+  type BackupStatus,
+} from '../../platform/backup';
+import { setIconMode, type IconMode } from '../../platform/stealth';
+import { rememberBackupPassphrase } from '../../platform/autobackup-sync';
 
 const MODE_KEYS: Record<Mode, StaticStringKey> = {
   natural: 'settings.modeNatural',
@@ -53,6 +62,11 @@ export function SettingsScreen({
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [perm, setPerm] = useState<NotifyPermission>('unsupported');
   const [exactOk, setExactOk] = useState(true);
+  const [backupSt, setBackupSt] = useState<BackupStatus>({
+    configured: false,
+    accessible: false,
+    supported: false,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +78,9 @@ export function SettingsScreen({
     });
     void exactAlarmAllowed().then((ok) => {
       if (alive) setExactOk(ok);
+    });
+    void backupStatus().then((s) => {
+      if (alive) setBackupSt(s);
     });
     return () => {
       alive = false;
@@ -260,6 +277,89 @@ export function SettingsScreen({
     setProfileState(next);
     await syncWidget();
     setNotice(widget.enabled ? t('widget.enabled') : t('widget.disabled'));
+    onChanged();
+  };
+
+  const saveAutobackup = async (autobackup: Profile['autobackup']) => {
+    if (!profile) return;
+    const next: Profile = { ...profile, autobackup };
+    await setProfile(next);
+    setProfileState(next);
+    onChanged();
+  };
+
+  const pickFolder = async () => {
+    if (!profile) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const picked = await pickBackupFolder();
+      const st = await backupStatus();
+      setBackupSt(st);
+      if (picked) {
+        await saveAutobackup({ enabled: profile.autobackup.enabled, folderChosen: true });
+        setNotice(t('backup.autoTitle'));
+      }
+    } catch {
+      setError(t('backup.autoLost'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearFolder = async () => {
+    if (!profile) return;
+    setBusy(true);
+    try {
+      await clearBackupFolder();
+      setBackupSt({ configured: false, accessible: false, supported: backupSt.supported });
+      await saveAutobackup({ enabled: false, folderChosen: false });
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const writeNow = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (passphrase.length < 8) {
+        setError(t('backup.autoNeedPass'));
+        return;
+      }
+      const st = await backupStatus();
+      setBackupSt(st);
+      if (!st.configured) {
+        setError(t('backup.autoNoFolder'));
+        return;
+      }
+      if (!st.accessible) {
+        setError(t('backup.autoLost'));
+        return;
+      }
+      await writeAutobackup(passphrase);
+      rememberBackupPassphrase(passphrase);
+      setNotice(t('backup.autoDone'));
+    } catch {
+      setError(t('backup.autoLost'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveIconMode = async (iconMode: IconMode) => {
+    if (!profile) return;
+    const next: Profile = { ...profile, iconMode };
+    await setProfile(next);
+    setProfileState(next);
+    try {
+      await setIconMode(iconMode);
+      setNotice(t('stealth.done'));
+    } catch {
+      setError(t('err.generic'));
+    }
     onChanged();
   };
 
@@ -550,6 +650,61 @@ export function SettingsScreen({
               e.target.value = '';
             }}
           />
+        </label>
+
+        <h3>{t('backup.autoTitle')}</h3>
+        <p className="muted">{t('backup.autoHint')}</p>
+        {!backupSt.supported ? (
+          <p className="muted">{t('backup.autoUnsupported')}</p>
+        ) : (
+          <>
+            <label className="field">
+              <span>{t('backup.autoToggle')}</span>
+              <input
+                type="checkbox"
+                checked={profile.autobackup.enabled}
+                disabled={!backupSt.configured}
+                onChange={(e) =>
+                  void saveAutobackup({
+                    enabled: e.target.checked,
+                    folderChosen: profile.autobackup.folderChosen,
+                  })
+                }
+              />
+            </label>
+            <div className="row-actions">
+              <button type="button" className="btn-secondary" disabled={busy} onClick={() => void pickFolder()}>
+                {t('backup.autoPick')}
+              </button>
+              <button type="button" className="btn-secondary" disabled={busy} onClick={() => void writeNow()}>
+                {t('backup.create')}
+              </button>
+              {backupSt.configured && (
+                <button type="button" className="btn-secondary" disabled={busy} onClick={() => void clearFolder()}>
+                  {t('backup.autoClear')}
+                </button>
+              )}
+            </div>
+            {!backupSt.accessible && backupSt.configured && (
+              <p className="error-text">{t('backup.autoLost')}</p>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>{t('stealth.title')}</h2>
+        <p className="muted">{t('stealth.hint')}</p>
+        <label className="field">
+          {t('stealth.title')}
+          <select
+            value={profile.iconMode}
+            onChange={(e) => void saveIconMode(e.target.value as IconMode)}
+          >
+            <option value="default">{t('stealth.default')}</option>
+            <option value="calc">{t('stealth.calc')}</option>
+            <option value="notes">{t('stealth.notes')}</option>
+          </select>
         </label>
       </section>
 

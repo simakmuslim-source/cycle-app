@@ -128,6 +128,22 @@
 | `err.recoverHint` | Восстановление ключа | восстановление из копии | review | 28.12.2026 |
 | `err.recoverButton` | Восстановление ключа | восстановление из копии | review | 28.12.2026 |
 | `err.recoverDone` | Восстановление ключа | восстановление из копии | review | 28.12.2026 |
+| `backup.autoTitle` | Автобэкап SAF | честно про парольную фразу в памяти | review | 28.12.2026 |
+| `backup.autoHint` | Автобэкап SAF | честно про парольную фразу в памяти | review | 28.12.2026 |
+| `backup.autoPick` | Автобэкап SAF | без облачных обещаний | review | 28.12.2026 |
+| `backup.autoToggle` | Автобэкап SAF | без облачных обещаний | review | 28.12.2026 |
+| `backup.autoClear` | Автобэкап SAF | отзыв доступа к папке | review | 28.12.2026 |
+| `backup.autoDone` | Автобэкап SAF | нейтральная формулировка | review | 28.12.2026 |
+| `backup.autoNeedPass` | Автобэкап SAF | подсказка про фразу | review | 28.12.2026 |
+| `backup.autoNoFolder` | Автобэкап SAF | подсказка про выбор папки | review | 28.12.2026 |
+| `backup.autoLost` | Автобэкап SAF | потеря persistable-доступа | review | 28.12.2026 |
+| `backup.autoUnsupported` | Автобэкап SAF | только Android-приложение | review | 28.12.2026 |
+| `stealth.title` | Стелс-иконка | нейтральное название без «скрытия» | review | 28.12.2026 |
+| `stealth.hint` | Стелс-иконка | данные не меняются | review | 28.12.2026 |
+| `stealth.default` | Стелс-иконка | варианты ярлыка | review | 28.12.2026 |
+| `stealth.calc` | Стелс-иконка | варианты ярлыка | review | 28.12.2026 |
+| `stealth.notes` | Стелс-иконка | варианты ярлыка | review | 28.12.2026 |
+| `stealth.done` | Стелс-иконка | подтверждение смены | review | 28.12.2026 |
 
 ## Журнал вычиток
 

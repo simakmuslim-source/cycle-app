@@ -114,9 +114,14 @@ export async function exportBackup(passphrase: string): Promise<BackupFile> {
 /**
  * Восстановление DEK из бэкапа, когда Keystore-обёртка больше не
  * открывается (ключ инвалидирован сменой блокировки экрана и т.п.).
- * Расшифровываем DEK парольной фразой, проверяем все записи, и только
- * потом оборачиваем тот же DEK свежим Keystore-ключом. Старые записи
- * при этом не перешифровываются и не теряются.
+ * Порядок важен для безопасности и атомарности:
+ * 1) Расшифровываем DEK парольной фразой и проверяем ВСЕ записи копии.
+ *    Неверная фраза или битая копия падают здесь — до любых записей в БД,
+ *    исходная (пусть и мёртвая) обёртка и все записи остаются как были.
+ * 2) Пересоздаём ключ под alias: инвалидированный ключ иначе не даст
+ *    выполнить повторный wrap (на Android 11 это единственный путь).
+ * 3) Оборачиваем тот же DEK свежим ключом и пишем обёртку в meta.
+ *    Записи не перешифровываются и не теряются.
  */
 export async function restoreDekFromBackup(
   ks: Keystore,
@@ -140,6 +145,9 @@ export async function restoreDekFromBackup(
   const payloads = await Promise.all(file.records.map((b) => openWith<Payload>(backupDek, b)));
   const raw = new Uint8Array(await crypto.subtle.exportKey('raw', backupDek)) as Uint8Array<ArrayBuffer>;
   try {
+    // Шаг 2 — только после успешной проверки копии (неверная фраза выше
+    // не должна ничего менять: ни обёртку, ни ключ Keystore).
+    await ks.recreateKey();
     await db.meta.put({ key: 'dek', value: await ks.wrap(raw) });
   } finally {
     raw.fill(0);

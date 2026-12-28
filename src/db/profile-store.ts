@@ -17,6 +17,10 @@ export interface Profile {
   notify: NotifySettings;
   widget: WidgetSettings;
   pack: PackInfo | null;
+  /** SAF-автобэкап: включён и папка выбрана (URI хранит нативный плагин). */
+  autobackup: { enabled: boolean; folderChosen: boolean };
+  /** Режим иконки на рабочем столе (activity-alias). */
+  iconMode: 'default' | 'calc' | 'notes';
 }
 
 export const DEFAULT_NOTIFY: NotifySettings = {
@@ -30,6 +34,9 @@ export const DEFAULT_NOTIFY: NotifySettings = {
 
 export const DEFAULT_WIDGET: WidgetSettings = { enabled: false, neutral: true };
 
+export const DEFAULT_AUTOBACKUP: Profile['autobackup'] = { enabled: false, folderChosen: false };
+export const DEFAULT_ICON_MODE: Profile['iconMode'] = 'default';
+
 export const DEFAULT_PROFILE: Profile = {
   mode: 'natural',
   luteal: 14,
@@ -37,6 +44,8 @@ export const DEFAULT_PROFILE: Profile = {
   notify: { ...DEFAULT_NOTIFY },
   widget: { ...DEFAULT_WIDGET },
   pack: null,
+  autobackup: { ...DEFAULT_AUTOBACKUP },
+  iconMode: DEFAULT_ICON_MODE,
 };
 
 function sanitizeWidget(raw: WidgetSettings | undefined): WidgetSettings {
@@ -65,6 +74,18 @@ function sanitizeNotify(raw: Profile['notify'] | undefined): NotifySettings {
   };
 }
 
+function sanitizeAutobackup(raw: Profile['autobackup'] | undefined): Profile['autobackup'] {
+  if (!raw) return { ...DEFAULT_AUTOBACKUP };
+  return {
+    enabled: raw.enabled === true,
+    folderChosen: raw.folderChosen === true,
+  };
+}
+
+function sanitizeIconMode(raw: Profile['iconMode'] | undefined): Profile['iconMode'] {
+  return raw === 'calc' || raw === 'notes' ? raw : 'default';
+}
+
 /**
  * Профиль хранится как обычная зашифрованная запись (payload profile),
  * а не в meta: meta в проекте не шифруется, и режим — тоже личные данные.
@@ -83,13 +104,20 @@ export async function getProfile(): Promise<Profile> {
           notify: sanitizeNotify(p.notify),
           widget: sanitizeWidget(p.widget),
           pack: p.pack ?? null,
+          autobackup: sanitizeAutobackup(p.autobackup),
+          iconMode: sanitizeIconMode(p.iconMode),
         };
       }
     } catch {
       // Чужая/повреждённая запись не должна ломать чтение профиля.
     }
   }
-  return { ...DEFAULT_PROFILE, notify: { ...DEFAULT_NOTIFY }, widget: { ...DEFAULT_WIDGET } };
+  return {
+    ...DEFAULT_PROFILE,
+    notify: { ...DEFAULT_NOTIFY },
+    widget: { ...DEFAULT_WIDGET },
+    autobackup: { ...DEFAULT_AUTOBACKUP },
+  };
 }
 
 export async function setProfile(profile: Profile): Promise<void> {
@@ -111,6 +139,8 @@ export async function setProfile(profile: Profile): Promise<void> {
     fallbackLength: profile.fallbackLength,
     notify: sanitizeNotify(profile.notify),
     widget: sanitizeWidget(profile.widget),
+    autobackup: sanitizeAutobackup(profile.autobackup),
+    iconMode: sanitizeIconMode(profile.iconMode),
     ...(profile.pack ? { pack: { start: profile.pack.start as ISODate, scheme: profile.pack.scheme } } : {}),
   };
   await db.records.put({ id: crypto.randomUUID(), blob: await seal(payload) });

@@ -249,24 +249,40 @@ const CLUE_SYMPTOM: Record<string, string> = {
   nauseous: 'Боль',
 };
 
+/** Один тег Clue в нормальном виде: исходный ярлык + значение для маппинга. */
+function clueTagOf(item: unknown): string | null {
+  if (typeof item === 'string') return item;
+  if (typeof item !== 'object' || item === null) return null;
+  const v = item as Record<string, unknown>;
+  for (const k of ['tag', 'option', 'name', 'label', 'value', 'id']) {
+    if (typeof v[k] === 'string' && (v[k] as string).trim() !== '') return v[k] as string;
+  }
+  return null;
+}
+
+/**
+ * Реальные формы Clue measurements.json: value бывает объектом
+ * ({tag}/{option}/{flow}), строкой («medium») и — чаще всего — массивом
+ * объектов [{option: 'headache'}, ...], где за день отмечено несколько
+ * тегов одной категории. Возвращаем все теги записи, а не только первый.
+ */
+function clueTagsOf(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    const out: string[] = [];
+    for (const item of value) {
+      const tag = clueTagOf(item);
+      if (tag) out.push(tag);
+    }
+    return out;
+  }
+  const single = clueTagOf(value);
+  return single ? [single] : [];
+}
+
 function mapClueTag(
   type: string,
-  value: Record<string, unknown>,
-  rawValue: unknown,
+  tag: string,
 ): { symptom?: string; flow?: 0 | 1 | 2 | 3 } {
-  const tag =
-    typeof value.tag === 'string'
-      ? value.tag
-      : typeof value.option === 'string'
-        ? value.option
-        : typeof value.name === 'string'
-          ? value.name
-          : typeof value.label === 'string'
-            ? value.label
-            : typeof rawValue === 'string'
-              ? rawValue
-              : null;
-  if (!tag) return {};
   const t = tag.toLowerCase().trim();
   if (type === 'discharge') {
     const flow = CLUE_DISCHARGE_FLOW[t];
@@ -303,9 +319,20 @@ function parseClueLike(items: unknown[]): ImportResult {
       continue;
     }
     const type = typeof r.type === 'string' ? r.type.toLowerCase() : '';
-    const value = (r.value ?? {}) as Record<string, unknown>;
+    const value = r.value ?? {};
+    const valueObj =
+      typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
     if (type === 'period') {
-      const flow = typeof value.flow === 'string' ? value.flow.toLowerCase() : '';
+      // value.flow — основная форма; запасные: value как строка и value как
+      // массив [{option: 'medium'}] (та же реальная форма, что у тегов).
+      const flowFromObj = typeof valueObj.flow === 'string' ? valueObj.flow.toLowerCase() : '';
+      const tags = clueTagsOf(value);
+      const flow =
+        flowFromObj ||
+        (tags.length === 1 ? tags[0].toLowerCase().trim() : '') ||
+        (typeof value === 'string' ? value.toLowerCase().trim() : '');
       if (flow === '' || flow === 'none' || flow === 'no' || flow === 'нет') continue;
       bleedingDays.push(day);
       const mappedFlow = CLUE_FLOW[flow];
@@ -330,9 +357,19 @@ function parseClueLike(items: unknown[]): ImportResult {
     ) {
       const iso = toISO(day);
       const entry = dayNotes.get(iso) ?? { symptoms: [] as string[], flow: undefined as 0 | 1 | 2 | 3 | undefined };
-      const mapped = mapClueTag(type, value, r.value);
-      if (mapped.symptom) entry.symptoms.push(mapped.symptom);
-      if (mapped.flow !== undefined) entry.flow = mapped.flow;
+      // Запись может нести несколько тегов (массив value) — переносим все,
+      // ничего не теряя молча. Для note свободный текст кладём в заметку дня.
+      if (type === 'note' && typeof value === 'string' && value.trim()) {
+        entry.note = value.trim();
+      } else {
+        for (const tag of clueTagsOf(value)) {
+          const mapped = mapClueTag(type, tag);
+          if (mapped.symptom && !entry.symptoms.includes(mapped.symptom)) {
+            entry.symptoms.push(mapped.symptom);
+          }
+          if (mapped.flow !== undefined) entry.flow = mapped.flow;
+        }
+      }
       dayNotes.set(iso, entry);
     } else if (type === 'temperature' || type === 'bbt' || type === 'weight' || type === 'tests') {
       // Температура/вес/тесты приложение не хранит (БТТ — отдельный будущий

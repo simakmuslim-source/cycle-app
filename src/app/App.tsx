@@ -23,6 +23,7 @@ import { LockScreen } from '../ui/screens/LockScreen';
 import { t, tStatic, type StaticStringKey } from '../ui/strings';
 import { syncNotifications } from '../platform/notify';
 import { syncWidget } from '../platform/widget';
+import { syncAutobackup, forgetBackupPassphrase } from '../platform/autobackup-sync';
 
 function pickKeystore(): Keystore {
   // На устройстве — Android Keystore; в веб-витрине/тестах — память-заглушка.
@@ -112,6 +113,7 @@ export function App() {
     if (gate !== 'app') return;
     void syncNotifications();
     void syncWidget();
+    void syncAutobackup();
   }, [gate, refreshKey]);
 
   const disablePin = async () => {
@@ -122,6 +124,7 @@ export function App() {
   };
 
   const handleWiped = async () => {
+    forgetBackupPassphrase();
     // После стирания нужен новый DEK: initCrypto создаст его поверх очищенной meta.
     await clearPinRecord();
     await setLockSettings({ pinEnabled: false, idleMs: LOCK_AFTER_MS });

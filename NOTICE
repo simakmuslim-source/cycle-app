@@ -18,6 +18,6 @@ cycle-app
   Keystore (aparajita/capacitor-secure-storage, MIT — только поведение
   KeyPermanentlyInvalidatedException).
 
-Шрифты Noto Sans: Copyright (c) 2023 Google LLC, лицензия OFL 1.1
-(прилагается в исходном дистрибутиве шрифтов; используются подмножества,
-собираемые в момент генерации PDF).
+Шрифты Noto Sans (Regular/Bold, src/assets/fonts/): Copyright 2015 Google LLC,
+лицензия SIL Open Font License 1.1. Полный текст лицензии прилагается рядом
+со шрифтами в файле OFL.txt; в PDF-отчёты встраиваются подмножества шрифтов.

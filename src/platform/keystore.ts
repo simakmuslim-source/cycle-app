@@ -9,6 +9,12 @@ export interface Keystore {
   wrap(rawDek: Uint8Array): Promise<string>;
   unwrap(wrapped: string): Promise<Uint8Array>;
   isHardwareBacked(): Promise<boolean>;
+  /**
+   * Удалить ключ под alias и создать свежий. Нужен только при
+   * восстановлении после инвалидации: мёртвый ключ иначе не даст
+   * выполнить повторный wrap. Записи приложения не затрагивает.
+   */
+  recreateKey(): Promise<void>;
 }
 
 const b64 = (u: Uint8Array): string => {
@@ -23,6 +29,7 @@ const native = registerPlugin<{
   wrap(p: { raw: string }): Promise<{ wrapped: string }>;
   unwrap(p: { wrapped: string }): Promise<{ raw: string }>;
   isHardwareBacked(): Promise<{ value: boolean }>;
+  recreateKey(): Promise<{ ok: boolean }>;
 }>('Keystore');
 
 function keystoreError(e: unknown): Error {
@@ -50,6 +57,13 @@ export const androidKeystore: Keystore = {
   async isHardwareBacked() {
     return (await native.isHardwareBacked()).value;
   },
+  async recreateKey() {
+    try {
+      await native.recreateKey();
+    } catch (e) {
+      throw keystoreError(e);
+    }
+  },
 };
 
 /** Только для тестов и веб-витрины. В проде вызов запрещён. */
@@ -72,6 +86,9 @@ export function memoryKeystore(): Keystore {
     },
     async isHardwareBacked() {
       return false;
+    },
+    async recreateKey() {
+      // Память-заглушка: alias не инвалидируется, пересоздавать нечего.
     },
   };
 }

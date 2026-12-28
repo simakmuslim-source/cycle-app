@@ -407,7 +407,7 @@ export function buildDoctorPdf(
       else if (ins.kind === 'longPeriod') push(`Месячные в среднем ${ins.avg} дн.`);
       else if (ins.kind === 'outsideFigo') push(`Средняя длина ${ins.median} дн. — вне типичного диапазона 24–38.`);
       else if (ins.kind === 'delayed') push(`Задержка относительно обычной длины: ${ins.days} дн.`);
-      else if (ins.kind === 'symptomCorrelation') push(`Симптом «${ins.symptom}» чаще всего отмечен со смещением ${ins.offset} дн. от начала цикла (${Math.round(ins.share * 100)}% циклов).`);
+      else if (ins.kind === 'symptomCorrelation') push(`Симптом «${ins.symptom}» чаще всего отмечен со смещением ${ins.offset} дн. от начала цикла (${Math.round(ins.share * 100)}% циклов с записями).`);
     }
   }
   push('');

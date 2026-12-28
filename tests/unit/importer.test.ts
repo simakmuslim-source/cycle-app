@@ -217,4 +217,43 @@ describe('importer: реальные форматы Flo и Clue (аудит ре
     expect(days).toHaveLength(1);
     expect(days[0].t === 'day' ? days[0].symptoms : []).toContain('shooting_pain');
   });
+
+  test('Clue: value-массив объектов option переносит все теги дня', () => {
+    // Реальная форма measurements.json: value — массив [{option}, ...].
+    const text = JSON.stringify([
+      { date: '2027-03-01', type: 'pain', value: [{ option: 'headache' }, { option: 'period_cramps' }] },
+      { date: '2027-03-02', type: 'discharge', value: [{ option: 'egg_white' }] },
+      { date: '2027-03-03', type: 'period', value: [{ option: 'heavy' }] },
+      { date: '2027-03-03', type: 'feelings', value: ['sad', 'anxious'] },
+    ]);
+    const r = parseImport(text);
+    expect(r.detected).toBe('clue-like');
+    expect(r.cycles).toBe(1);
+    const days = r.payloads.filter((p) => p.t === 'day');
+    const byDate = new Map(days.map((d) => [d.t === 'day' ? d.date : '', d]));
+    const d1 = byDate.get('2027-03-01');
+    const s1 = d1 && d1.t === 'day' ? d1.symptoms : [];
+    expect(s1).toContain('Головная боль');
+    expect(s1).toContain('Боль');
+    const d2 = byDate.get('2027-03-02');
+    expect(d2 && d2.t === 'day' ? d2.flow : undefined).toBe(2);
+    const d3 = byDate.get('2027-03-03');
+    // period из массива [{option:'heavy'}] → день кровотечения, flow 3.
+    expect(d3 && d3.t === 'day' ? d3.flow : undefined).toBe(3);
+    expect(d3 && d3.t === 'day' ? d3.symptoms : []).toContain('Настроение');
+    expect(r.skipped).toBe(0);
+  });
+
+  test('Clue: value-строка для period и note свободным текстом', () => {
+    const text = JSON.stringify([
+      { date: '2027-03-01', type: 'period', value: 'medium' },
+      { date: '2027-03-01', type: 'note', value: 'заметка дня' },
+    ]);
+    const r = parseImport(text);
+    expect(r.cycles).toBe(1);
+    const days = r.payloads.filter((p) => p.t === 'day');
+    expect(days).toHaveLength(1);
+    expect(days[0].t === 'day' ? days[0].flow : undefined).toBe(2);
+    expect(days[0].t === 'day' ? days[0].note : undefined).toBe('заметка дня');
+  });
 });

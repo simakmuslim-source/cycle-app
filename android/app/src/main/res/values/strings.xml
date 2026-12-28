@@ -8,4 +8,6 @@
     <string name="widget_description">Прогноз и день цикла на главном экране</string>
     <string name="widget_placeholder_title">Ритм</string>
     <string name="widget_placeholder_body">Откройте приложение, чтобы заполнить виджет</string>
+    <string name="app_name_calc">Калькулятор</string>
+    <string name="app_name_notes">Заметки</string>
 </resources>

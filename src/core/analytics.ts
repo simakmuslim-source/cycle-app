@@ -54,9 +54,9 @@ export interface SymptomCorrelation {
   symptom: string;
   /** Смещение в днях от начала цикла (отрицательное — до начала). */
   offset: number;
-  /** Доля циклов, где симптом встретился в этом смещении (0..1). */
+  /** Доля циклов с записями дней, где симптом встретился в этом смещении (0..1). */
   share: number;
-  /** Сколько циклов с данными вошло в расчёт. */
+  /** Сколько циклов с записями дней вошло в знаменатель (общий для всех симптомов). */
   cycles: number;
 }
 
@@ -158,10 +158,13 @@ export function analyze(
   // непересекающиеся: цикл i — [start[i]−3, start[i+1]−3), последний —
   // [start−3, start+35]. Каждая запись дня относится ровно к одному
   // циклу, смещения −3…−1 при этом попадают в «свой» будущий цикл.
-  // Знаменатель для симптома — циклы, где в окне есть хотя бы одна
+  // Знаменатель — общее число циклов, в окне которых есть хотя бы одна
   // запись дня: без записей «не было симптома» неотличимо от «не
-  // отмечали ничего». Показываем только при поддержке ≥3 циклов
-  // и доле ≥60% таких циклов.
+  // отмечали ничего». Знаменатель одинаков для всех симптомов, иначе
+  // редкий симптом искусственно завышал бы долю (считался бы только по
+  // циклам, где он сам отмечен). Показываем только при поддержке
+  // ≥3 циклов с записями и доле ≥60% таких циклов, а в тексте всегда
+  // уточняем базу: «% циклов с записями», а не просто «% циклов».
   const correlations: SymptomCorrelation[] = [];
   if (sorted.length >= 3) {
     const dayByEpoch = new Map<EpochDay, Extract<Payload, { t: 'day' }>>();
@@ -171,7 +174,7 @@ export function analyze(
       dayByEpoch.set((Date.UTC(y, m - 1, dd) / 86_400_000) as EpochDay, d);
     }
     const hits = new Map<string, Map<number, number>>();
-    const eligibleCycles = new Map<string, number>();
+    let cyclesWithRecords = 0;
     for (let ci = 0; ci < sorted.length; ci++) {
       const start = sorted[ci].start;
       const lo = addDays(start, -3);
@@ -191,22 +194,20 @@ export function analyze(
         }
       }
       if (!hasRecord) continue;
-      for (const sym of seenInCycle.keys()) {
-        eligibleCycles.set(sym, (eligibleCycles.get(sym) ?? 0) + 1);
-      }
+      cyclesWithRecords++;
       for (const [sym, offsets] of seenInCycle) {
         let perSym = hits.get(sym);
         if (!perSym) { perSym = new Map(); hits.set(sym, perSym); }
         for (const offset of offsets) perSym.set(offset, (perSym.get(offset) ?? 0) + 1);
       }
     }
-    for (const [symptom, perOff] of hits) {
-      const denom = eligibleCycles.get(symptom) ?? 0;
-      if (denom < 3) continue;
-      for (const [offset, n] of perOff) {
-        const share = n / denom;
-        if (n >= 3 && share >= 0.6) {
-          correlations.push({ symptom, offset, share: Math.round(share * 100) / 100, cycles: denom });
+    if (cyclesWithRecords >= 3) {
+      for (const [symptom, perOff] of hits) {
+        for (const [offset, n] of perOff) {
+          const share = n / cyclesWithRecords;
+          if (n >= 3 && share >= 0.6) {
+            correlations.push({ symptom, offset, share: Math.round(share * 100) / 100, cycles: cyclesWithRecords });
+          }
         }
       }
     }

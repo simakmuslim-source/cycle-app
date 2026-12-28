@@ -122,6 +122,59 @@ describe('analytics: корреляции симптомов', () => {
     expect(a.insights.some((i) => i.kind === 'symptomCorrelation')).toBe(true);
   });
 
+  test('знаменатель — все циклы с записями, а не только циклы с симптомом', () => {
+    // 5 циклов, записи есть во всех пяти, симптом «Редкий» — только в трёх
+    // на смещении +2 (3/5 = 60% — проходит), а «Частый-но-не-всегда» в трёх
+    // из пяти при пустых днях в остальных не должен считаться по 3/3=100%:
+    // здесь второй симптом на +4 есть в 3 циклах из 5 с записями — ровно 60%.
+    // Регрессия старой семантики: знаменатель по циклам с самим симптомом
+    // дал бы 100% даже при 3 попаданиях из 10 циклов с записями.
+    const periods = [
+      { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },
+      { start: toEpochDay('2027-01-29'), end: toEpochDay('2027-02-02') },
+      { start: toEpochDay('2027-02-26'), end: toEpochDay('2027-03-02') },
+      { start: toEpochDay('2027-03-26'), end: toEpochDay('2027-03-30') },
+      { start: toEpochDay('2027-04-23'), end: toEpochDay('2027-04-27') },
+    ];
+    const days = [
+      // цикл 1: симптом на +2, пустая запись (другой симптом) на +10
+      { t: 'day' as const, v: 1 as const, date: '2027-01-03' as const, symptoms: ['Редкий'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-01-11' as const, symptoms: ['Другое'] },
+      // цикл 2
+      { t: 'day' as const, v: 1 as const, date: '2027-01-31' as const, symptoms: ['Редкий'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-02-08' as const, symptoms: ['Другое'] },
+      // цикл 3
+      { t: 'day' as const, v: 1 as const, date: '2027-02-28' as const, symptoms: ['Редкий'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-03-08' as const, symptoms: ['Другое'] },
+      // цикл 4: только пустая запись — симптома нет, но цикл в знаменателе
+      { t: 'day' as const, v: 1 as const, date: '2027-04-05' as const, symptoms: ['Другое'] },
+      // цикл 5: только пустая запись
+      { t: 'day' as const, v: 1 as const, date: '2027-05-03' as const, symptoms: ['Другое'] },
+    ];
+    const a = analyze(periods, days, toEpochDay('2027-05-10'));
+    const corr = a.correlations.find((c) => c.symptom === 'Редкий' && c.offset === 2);
+    // 3/5 = 60% → проходит, cycles = 5 (все циклы с записями), не 3.
+    expect(corr).toBeTruthy();
+    expect(corr?.cycles).toBe(5);
+    expect(corr?.share).toBe(0.6);
+  });
+
+  test('симптом в 3 из 6 циклов с записями (50%) наблюдение не даёт', () => {
+    const starts = ['2027-01-01', '2027-01-29', '2027-02-26', '2027-03-26', '2027-04-23', '2027-05-21'];
+    const periods = starts.map((s) => ({ start: toEpochDay(s), end: addDays(toEpochDay(s), 4) }));
+    const days: Array<Extract<Payload, { t: 'day' }>> = [];
+    // Во всех 6 циклах есть запись на +10 (цикл в знаменателе),
+    // симптом «Половина» на +2 — только в первых трёх циклах.
+    for (let i = 0; i < 6; i++) {
+      days.push({ t: 'day', v: 1, date: new Date(addDays(periods[i].start, 10) * 86_400_000).toISOString().slice(0, 10) as '2027-01-01', symptoms: ['Другое'] });
+      if (i < 3) {
+        days.push({ t: 'day', v: 1, date: new Date(addDays(periods[i].start, 2) * 86_400_000).toISOString().slice(0, 10) as '2027-01-01', symptoms: ['Половина'] });
+      }
+    }
+    const a = analyze(periods, days, toEpochDay('2027-06-01'));
+    expect(a.correlations.some((c) => c.symptom === 'Половина')).toBe(false);
+  });
+
   test('запись за 2 дня до начала не считается дважды в соседних циклах', () => {
     const periods = [
       { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },

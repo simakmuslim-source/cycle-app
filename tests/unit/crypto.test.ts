@@ -93,4 +93,19 @@ describe('db/crypto + db/repo', () => {
     await initCrypto(ks);
     await expect(open(b)).rejects.toThrow();
   });
+
+  test('неверная фраза при восстановлении не трогает обёртку и записи', async () => {
+    await repo.markStart(toEpochDay('2027-01-05'));
+    const file = await exportBackup('верная фраза');
+    const { db } = await import('../../src/db/schema');
+    const before = (await db.meta.get('dek'))?.value;
+    const recordsBefore = (await db.records.toArray()).map((r) => r.blob);
+    await expect(restoreDekFromBackup(ks, file, 'неверная фраза')).rejects.toThrow();
+    // Обёртка и записи байт-в-байт как были: ничего не перезаписано.
+    expect((await db.meta.get('dek'))?.value).toBe(before);
+    expect((await db.records.toArray()).map((r) => r.blob)).toEqual(recordsBefore);
+    // И текущим DEK данные по-прежнему читаются.
+    repo.resetCache();
+    expect(await repo.starts()).toEqual([toEpochDay('2027-01-05')]);
+  });
 });
