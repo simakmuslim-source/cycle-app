@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
-  hashPin,
   isValidPinFormat,
   newPinSalt,
   registerFailure,
   registerSuccess,
   type LockState,
 } from '../../core/lock';
-import { b64, unb64, setPinRecord, getPinRecord } from '../../db/lock-store';
+import { createPinSlots, replacePrimarySlot, verifyPin } from '../../core/session';
+import { pinSlotStore } from '../../db/lock-store';
 import { t } from '../strings';
 
 interface Props {
@@ -15,10 +15,12 @@ interface Props {
   lockState: LockState;
   onLockState: (s: LockState) => void;
   onUnlocked: () => void;
+  /** Внутренний вход второй сессии; UI различий не показывает. */
+  onSecondaryUnlocked?: () => void | Promise<void>;
   onCancel?: () => void;
 }
 
-export function LockScreen({ mode, lockState, onLockState, onUnlocked, onCancel }: Props) {
+export function LockScreen({ mode, lockState, onLockState, onUnlocked, onSecondaryUnlocked, onCancel }: Props) {
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -39,17 +41,23 @@ export function LockScreen({ mode, lockState, onLockState, onUnlocked, onCancel 
     setError(null);
     try {
       if (mode === 'unlock') {
-        const rec = await getPinRecord();
-        if (!rec) {
+        const slots = await pinSlotStore.load();
+        if (!slots) {
           setError(t('lock.noPin'));
           return;
         }
-        const candidate = await hashPin(pin, unb64(rec.salt));
-        if (candidate === rec.hash) {
-          onLockState(registerSuccess());
-          onUnlocked();
-        } else {
+        // Оба слота проверяются всегда, одним путём и с одной ошибкой:
+        // неверный PIN и «чужой» PIN неотличимы снаружи.
+        const res = await verifyPin(pin, slots);
+        if (!res.granted) {
           fail();
+          return;
+        }
+        onLockState(registerSuccess());
+        if (res.kind === 'secondary' && onSecondaryUnlocked) {
+          await onSecondaryUnlocked();
+        } else {
+          onUnlocked();
         }
         return;
       }
@@ -63,9 +71,14 @@ export function LockScreen({ mode, lockState, onLockState, onUnlocked, onCancel 
         setConfirm('');
         return;
       }
-      const salt = newPinSalt();
-      const hash = await hashPin(pin, salt);
-      await setPinRecord({ salt: b64(salt), hash });
+      // Два слота всегда. При первой установке второй получает случайный
+      // PIN ротации (не сохраняется и не показывается); при смене
+      // основного PIN существующий запасной слот не трогаем.
+      const existing = await pinSlotStore.load();
+      const slots = existing
+        ? await replacePrimarySlot(existing, pin, () => newPinSalt())
+        : await createPinSlots(pin, undefined, () => newPinSalt());
+      await pinSlotStore.save(slots);
       onLockState(registerSuccess());
       onUnlocked();
     } finally {

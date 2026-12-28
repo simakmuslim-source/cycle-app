@@ -6,6 +6,7 @@ import { open, seal } from './crypto';
 
 import type { NotifySettings, PackInfo } from '../core/notify-plan';
 import type { WidgetSettings } from '../core/widget';
+import { isEphemeralSession, assertPrimarySession } from './crypto';
 
 export type { NotifySettings, PackInfo };
 export type { WidgetSettings };
@@ -90,8 +91,28 @@ function sanitizeIconMode(raw: Profile['iconMode'] | undefined): Profile['iconMo
  * Профиль хранится как обычная зашифрованная запись (payload profile),
  * а не в meta: meta в проекте не шифруется, и режим — тоже личные данные.
  * Старые записи без notify/pack читаются с дефолтами (по умолчанию всё выключено).
+ *
+ * В запасной сессии профиль не читается с диска и не пишется на диск:
+ * там только in-memory копия поверх DEFAULT_PROFILE. Любая попытка
+ * записать постоянный профиль в запасной сессии падает в
+ * assertPrimarySession — настоящие настройки не меняются.
  */
+let ephemeralProfile: Profile | null = null;
+
+function defaultProfileCopy(): Profile {
+  return {
+    ...DEFAULT_PROFILE,
+    notify: { ...DEFAULT_NOTIFY },
+    widget: { ...DEFAULT_WIDGET },
+    autobackup: { ...DEFAULT_AUTOBACKUP },
+  };
+}
+
 export async function getProfile(): Promise<Profile> {
+  if (isEphemeralSession()) {
+    if (!ephemeralProfile) ephemeralProfile = defaultProfileCopy();
+    return ephemeralProfile;
+  }
   const rows = await db.records.toArray();
   for (const r of rows) {
     try {
@@ -112,15 +133,22 @@ export async function getProfile(): Promise<Profile> {
       // Чужая/повреждённая запись не должна ломать чтение профиля.
     }
   }
-  return {
-    ...DEFAULT_PROFILE,
-    notify: { ...DEFAULT_NOTIFY },
-    widget: { ...DEFAULT_WIDGET },
-    autobackup: { ...DEFAULT_AUTOBACKUP },
-  };
+  return defaultProfileCopy();
 }
 
 export async function setProfile(profile: Profile): Promise<void> {
+  if (isEphemeralSession()) {
+    // Только память: настоящая запись профиля не создаётся и не меняется.
+    ephemeralProfile = {
+      ...profile,
+      notify: sanitizeNotify(profile.notify),
+      widget: sanitizeWidget(profile.widget),
+      autobackup: sanitizeAutobackup(profile.autobackup),
+      iconMode: sanitizeIconMode(profile.iconMode),
+    };
+    return;
+  }
+  assertPrimarySession('setProfile');
   // Одна запись профиля на всю базу: сначала удаляем старую, затем пишем новую.
   const rows = await db.records.toArray();
   for (const r of rows) {
@@ -144,4 +172,9 @@ export async function setProfile(profile: Profile): Promise<void> {
     ...(profile.pack ? { pack: { start: profile.pack.start as ISODate, scheme: profile.pack.scheme } } : {}),
   };
   await db.records.put({ id: crypto.randomUUID(), blob: await seal(payload) });
+}
+
+/** Забыть in-memory профиль запасной сессии (блокировка/выход). */
+export function resetEphemeralProfile(): void {
+  ephemeralProfile = null;
 }

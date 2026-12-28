@@ -22,11 +22,48 @@ const key = (): CryptoKey => {
   return dek;
 };
 
+/**
+ * Запасная сессия: данных на диске у неё НЕТ вообще. Никакого DEK
+ * (ни в meta, ни в Keystore, ни в памяти): репозиторий в этой сессии
+ * работает только с in-memory копией, а криптографические операции
+ * постоянного хранилища запрещены и падают с ошибкой. Поэтому
+ * запасная сессия физически не может ни прочитать настоящие записи,
+ * ни изменить их, ни оставить след в IndexedDB/meta/SharedPreferences.
+ * После блокировки или перезапуска контекст забывается целиком.
+ */
+let ephemeralActive = false;
+
+export function initEphemeralSession(): void {
+  dek = null;
+  ephemeralActive = true;
+}
+
+export function isEphemeralSession(): boolean {
+  return ephemeralActive;
+}
+
+/** Забыть запасную сессию (блокировка в ней). DEK основной сессии не трогаем. */
+export function clearEphemeralSession(): void {
+  ephemeralActive = false;
+}
+
+/**
+ * Запрет постоянных операций в запасной сессии. Вызывается на каждой
+ * границе записи/чтения постоянной БД: лучше упасть с внутренней
+ * ошибкой, чем случайно записать в настоящую базу или прочитать её.
+ */
+export function assertPrimarySession(action: string): void {
+  if (ephemeralActive) {
+    throw new Error(`crypto: операция «${action}» запрещена в запасной сессии`);
+  }
+}
+
 const importDek = (raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
   crypto.subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt', 'decrypt']);
 
 /** Загружает DEK из Keystore-обёртки или создаёт новый. PIN в этом не участвует. */
 export async function initCrypto(ks: Keystore): Promise<void> {
+  assertPrimarySession('initCrypto');
   const row = await db.meta.get('dek');
   if (row) {
     try {
@@ -98,6 +135,7 @@ export interface BackupFile {
 
 /** Конверт: DEK обёрнут ключом из парольной фразы, записи остаются под DEK. */
 export async function exportBackup(passphrase: string): Promise<BackupFile> {
+  assertPrimarySession('exportBackup');
   const salt = rnd(16);
   const iv = rnd(12);
   const kek = await kekFrom(passphrase, salt, KDF_ITERATIONS);
@@ -128,6 +166,7 @@ export async function restoreDekFromBackup(
   file: BackupFile,
   passphrase: string,
 ): Promise<Payload[]> {
+  assertPrimarySession('restoreDekFromBackup');
   if (file.format !== 'cycle-backup' || file.v !== 1) {
     throw new Error('backup: неизвестный формат');
   }
@@ -178,6 +217,7 @@ export async function importBackup(
 
 /** Паника-стирание: уничтожаем ключ, а не «перезаписываем байты». */
 export async function wipeAll(): Promise<void> {
+  assertPrimarySession('wipeAll');
   await db.transaction('rw', db.records, db.meta, async () => {
     await db.records.clear();
     await db.meta.delete('dek');

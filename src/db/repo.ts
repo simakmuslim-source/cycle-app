@@ -1,19 +1,35 @@
 import { db } from './schema';
-import { seal, open, wipeAll } from './crypto';
+import { seal, open, wipeAll, isEphemeralSession, assertPrimarySession } from './crypto';
 import { migratePayload, naturalKey, type ISODate, type Payload } from './types';
 import { toEpochDay, toISO, type EpochDay } from '../core/time';
 import { buildOwnExport } from '../core/importer';
+import * as ephemeral from './ephemeral-repo';
+
+/**
+ * Единая точка доступа экранов к записям. Маршрутизация зависит от
+ * сессии и больше ни от чего:
+ * - основная сессия: зашифрованная постоянная БД (IndexedDB), как раньше;
+ * - запасная сессия: только in-memory репозиторий ephemeral-repo.ts.
+ *
+ * Запасная сессия не открывает настоящие blob'ы и не пишет в
+ * постоянную БД вообще: db.records/db.meta в ней не вызываются.
+ * Постоянные операции (wipeAll, exportBackup) дополнительно
+ * запрещены assertPrimarySession в crypto.ts.
+ */
 
 let cache: Map<string, { id: string; p: Payload }> | null = null;
 
 /** Сброс кеша расшифрованных записей после смены DEK (восстановление из копии). */
 export function resetCache(): void {
   cache = null;
+  ephemeral.resetEphemeralRepo();
 }
 
-export async function load(): Promise<Map<string, { id: string; p: Payload }>> {
+async function loadPrimary(): Promise<Map<string, { id: string; p: Payload }>> {
   if (cache) return cache;
   const rows = await db.records.toArray();
+  // Строгая загрузка: битая или чужая запись в основной сессии — это
+  // потеря данных, о ней нужно знать, а не молча пропускать.
   const payloads = await Promise.all(
     rows.map(async (r) => ({ id: r.id, p: migratePayload(await open<Payload>(r.blob)) })),
   );
@@ -21,8 +37,14 @@ export async function load(): Promise<Map<string, { id: string; p: Payload }>> {
   return cache;
 }
 
+export async function load(): Promise<Map<string, { id: string; p: Payload }>> {
+  if (isEphemeralSession()) return ephemeral.load();
+  return loadPrimary();
+}
+
 export async function upsert(p: Payload): Promise<void> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.upsert(p);
+  const m = await loadPrimary();
   const k = naturalKey(p);
   const id = m.get(k)?.id ?? crypto.randomUUID();
   await db.records.put({ id, blob: await seal(p) });
@@ -30,7 +52,8 @@ export async function upsert(p: Payload): Promise<void> {
 }
 
 export async function remove(p: Payload): Promise<void> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.remove(p);
+  const m = await loadPrimary();
   const row = m.get(naturalKey(p));
   if (!row) return;
   await db.records.delete(row.id);
@@ -39,7 +62,8 @@ export async function remove(p: Payload): Promise<void> {
 
 /** Единственное место, где ISO превращается в EpochDay. */
 export async function starts(): Promise<EpochDay[]> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.starts();
+  const m = await loadPrimary();
   return [...m.values()]
     .map((r) => r.p)
     .filter((p): p is Extract<Payload, { t: 'period' }> => p.t === 'period')
@@ -57,7 +81,8 @@ export interface PeriodRange {
 
 /** Все периоды одним отсортированным списком — для календаря и фаз. */
 export async function periods(): Promise<PeriodRange[]> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.periods();
+  const m = await loadPrimary();
   return [...m.values()]
     .map((r) => r.p)
     .filter((p): p is Extract<Payload, { t: 'period' }> => p.t === 'period')
@@ -111,7 +136,8 @@ export async function markEndAt(day: EpochDay): Promise<boolean> {
 export type DayPayload = Extract<Payload, { t: 'day' }>;
 
 export async function getDay(day: EpochDay): Promise<DayPayload | null> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.getDay(day);
+  const m = await loadPrimary();
   const row = m.get(`day:${toISO(day)}`);
   return row && row.p.t === 'day' ? row.p : null;
 }
@@ -126,7 +152,8 @@ export async function removeDay(day: EpochDay): Promise<void> {
 
 /** Дневник целиком, от новых к старым — для вкладки «Дневник». */
 export async function listDays(): Promise<DayPayload[]> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.listDays();
+  const m = await loadPrimary();
   return [...m.values()]
     .map((r) => r.p)
     .filter((p): p is DayPayload => p.t === 'day')
@@ -136,7 +163,8 @@ export async function listDays(): Promise<DayPayload[]> {
 export type PillPayload = Extract<Payload, { t: 'pill' }>;
 
 export async function getPill(day: EpochDay, scheme: string): Promise<PillPayload | null> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.getPill(day, scheme);
+  const m = await loadPrimary();
   const row = m.get(`pill:${toISO(day)}:${scheme}`);
   return row && row.p.t === 'pill' ? row.p : null;
 }
@@ -148,6 +176,7 @@ export async function putPill(p: PillPayload): Promise<void> {
 export async function importPayloads(
   list: Payload[],
 ): Promise<{ added: number; skipped: number }> {
+  if (isEphemeralSession()) return ephemeral.importPayloads(list);
   let added = 0;
   let skipped = 0;
   for (const p of list) {
@@ -166,12 +195,16 @@ export async function importPayloads(
  * Это НЕ резервная копия: файл не шифруется, его читают и другие приложения.
  */
 export async function exportOwn(): Promise<string> {
-  const m = await load();
+  if (isEphemeralSession()) return ephemeral.exportOwn();
+  const m = await loadPrimary();
   const all = [...m.values()].map((r) => r.p);
   return buildOwnExport(all, all);
 }
 
 export async function destroy(): Promise<void> {
+  // Паника-стирание — только основная сессия. В запасной оно запрещено:
+  // иначе кнопка стирания могла бы уничтожить настоящие данные.
+  assertPrimarySession('destroy');
   await wipeAll();
   cache = null;
 }

@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { initCrypto, restoreDekFromBackup, type BackupFile } from '../db/crypto';
+import {
+  initCrypto,
+  initEphemeralSession,
+  isEphemeralSession,
+  clearEphemeralSession,
+  restoreDekFromBackup,
+  type BackupFile,
+} from '../db/crypto';
 import { androidKeystore, memoryKeystore, type Keystore } from '../platform/keystore';
 import * as repo from '../db/repo';
+import { resetEphemeralProfile } from '../db/profile-store';
 import {
   getLockSettings,
   setLockSettings,
@@ -34,6 +42,12 @@ function pickKeystore(): Keystore {
 type Gate = 'loading' | 'unlock' | 'app' | 'set-pin' | 'wiped';
 type Tab = 'today' | 'calendar' | 'diary' | 'analytics' | 'more';
 
+/**
+ * Внутренняя метка сессии. В интерфейс, строки и на диск не пишется:
+ * экран блокировки и обычный вход выглядят одинаково в обоих случаях.
+ */
+type SessionKind = 'primary' | 'secondary';
+
 const TABS: Array<{ id: Tab; labelKey: StaticStringKey }> = [
   { id: 'today', labelKey: 'nav.today' },
   { id: 'calendar', labelKey: 'nav.calendar' },
@@ -48,6 +62,7 @@ export function App() {
   const [moreTab, setMoreTab] = useState<'pill' | 'settings'>('settings');
   const [lockState, setLockState] = useState<LockState>(initialLockState);
   const [pinEnabled, setPinEnabled] = useState(false);
+  const [sessionKind, setSessionKind] = useState<SessionKind>('primary');
   const [refreshKey, setRefreshKey] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [keyInvalidated, setKeyInvalidated] = useState(false);
@@ -61,7 +76,18 @@ export function App() {
   const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const lockNow = useCallback(() => {
-    if (pinEnabled) setGate('unlock');
+    if (!pinEnabled) return;
+    if (isEphemeralSession()) {
+      // Запасной контекст забывается целиком: и флаг сессии, и память.
+      // Основной DEK при этом не трогается — он просто снова станет нужен
+      // после входа по основному PIN (initCrypto перезагрузит его из
+      // Keystore-обёртки; в запасной сессии dek был null).
+      clearEphemeralSession();
+      repo.resetCache();
+      resetEphemeralProfile();
+      setSessionKind('primary');
+    }
+    setGate('unlock');
   }, [pinEnabled]);
 
   useEffect(() => {
@@ -84,6 +110,8 @@ export function App() {
   }, []);
 
   // Автоблокировка по простою и при уходе в фон (если PIN включён).
+  // Во второй сессии блокировка дополнительно забывает эфемерный DEK:
+  // повторный вход снова попросит PIN и создаст новый пустой контекст.
   useEffect(() => {
     if (gate !== 'app' || !pinEnabled) return;
     const touch = () => {
@@ -107,16 +135,22 @@ export function App() {
     };
   }, [gate, pinEnabled, lockNow]);
 
-  // Напоминания пересчитываются при входе и после любого изменения данных
-  // (refreshKey растёт в onChanged у всех экранов). На вебе — no-op.
+  // Напоминания, виджет и автобэкап пересчитываются ТОЛЬКО в основной
+  // сессии. Вторая сессия не пишет ни строки виджета, ни уведомления,
+  // ни файлы копий: снаружи состояние устройства не меняется.
+  // На вебе все три вызова — no-op.
   useEffect(() => {
     if (gate !== 'app') return;
+    if (sessionKind !== 'primary') return;
     void syncNotifications();
     void syncWidget();
     void syncAutobackup();
-  }, [gate, refreshKey]);
+  }, [gate, refreshKey, sessionKind]);
 
   const disablePin = async () => {
+    // Запасная сессия не может отключить PIN или стереть слоты:
+    // это постоянная операция, а в ней постоянного доступа нет.
+    if (isEphemeralSession()) return;
     await clearPinRecord();
     await setLockSettings({ pinEnabled: false, idleMs: LOCK_AFTER_MS });
     setPinEnabled(false);
@@ -129,6 +163,10 @@ export function App() {
     await clearPinRecord();
     await setLockSettings({ pinEnabled: false, idleMs: LOCK_AFTER_MS });
     setPinEnabled(false);
+    setSessionKind('primary');
+    clearEphemeralSession();
+    resetEphemeralProfile();
+    repo.resetCache();
     if (keystoreRef.current) await initCrypto(keystoreRef.current);
     setTab('today');
     setMoreTab('settings');
@@ -190,6 +228,31 @@ export function App() {
                 setPinEnabled(true);
               })();
             }
+            // Вход по основному PIN после запасной сессии: основной DEK
+            // в памяти был сброшен при входе в запасную, поэтому
+            // перезагружаем его из Keystore-обёртки. Без этого любая
+            // запись после возврата упала бы с «initCrypto не вызван».
+            if (!isEphemeralSession() && keystoreRef.current) {
+              void initCrypto(keystoreRef.current)
+                .then(() => {
+                  repo.resetCache();
+                  bump();
+                })
+                .catch(() => {
+                  setLoadError(t('err.generic'));
+                });
+            }
+            lastActivity.current = Date.now();
+            setGate('app');
+          }}
+          onSecondaryUnlocked={async () => {
+            // Запасной PIN: DEK не создаётся и не читается вообще.
+            // Репозиторий и профиль в этой сессии — только память;
+            // настоящая база не открывается и не изменяется.
+            initEphemeralSession();
+            repo.resetCache();
+            resetEphemeralProfile();
+            setSessionKind('secondary');
             lastActivity.current = Date.now();
             setGate('app');
           }}
@@ -285,6 +348,7 @@ export function App() {
           ) : (
             <SettingsScreen
               pinEnabled={pinEnabled}
+              secondarySession={sessionKind === 'secondary'}
               onEnablePin={() => setGate('set-pin')}
               onDisablePin={() => void disablePin()}
               onLockNow={lockNow}

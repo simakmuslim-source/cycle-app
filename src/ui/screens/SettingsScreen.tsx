@@ -28,6 +28,10 @@ import {
 } from '../../platform/backup';
 import { setIconMode, type IconMode } from '../../platform/stealth';
 import { rememberBackupPassphrase } from '../../platform/autobackup-sync';
+import { pinSlotStore } from '../../db/lock-store';
+import { replaceSecondarySlot, verifyPin } from '../../core/session';
+import { isValidPinFormat, newPinSalt } from '../../core/lock';
+import { isEphemeralSession } from '../../db/crypto';
 
 const MODE_KEYS: Record<Mode, StaticStringKey> = {
   natural: 'settings.modeNatural',
@@ -38,6 +42,8 @@ const MODE_KEYS: Record<Mode, StaticStringKey> = {
 
 interface Props {
   pinEnabled: boolean;
+  /** Внутренняя сессия: запасной PIN-код задаётся только в основной. */
+  secondarySession?: boolean;
   onEnablePin: () => void;
   onDisablePin: () => void;
   onLockNow: () => void;
@@ -47,12 +53,16 @@ interface Props {
 
 export function SettingsScreen({
   pinEnabled,
+  secondarySession = false,
   onEnablePin,
   onDisablePin,
   onLockNow,
   onChanged,
   onWiped,
 }: Props) {
+  // Запасная сессия не меняет ничего постоянного: ни профиль на диске,
+  // ни виджет/уведомления/SharedPreferences, ни слоты PIN, ни саму базу.
+  const inSecondary = secondarySession || isEphemeralSession();
   const [profile, setProfileState] = useState<Profile | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +70,8 @@ export function SettingsScreen({
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [secondPin, setSecondPin] = useState('');
+  const [secondConfirm, setSecondConfirm] = useState('');
   const [perm, setPerm] = useState<NotifyPermission>('unsupported');
   const [exactOk, setExactOk] = useState(true);
   const [backupSt, setBackupSt] = useState<BackupStatus>({
@@ -88,6 +100,11 @@ export function SettingsScreen({
   }, []);
 
   const saveProfile = async (next: Profile) => {
+    if (inSecondary) {
+      await setProfile(next);
+      setProfileState(next);
+      return;
+    }
     await setProfile(next);
     setProfileState(next);
     setNotice(t('settings.saved'));
@@ -95,6 +112,7 @@ export function SettingsScreen({
   };
 
   const createBackup = async () => {
+    if (inSecondary) return;
     if (passphrase.length < 8) {
       setError(t('backup.badPassphrase'));
       return;
@@ -122,6 +140,7 @@ export function SettingsScreen({
   };
 
   const restoreBackup = async (file: File) => {
+    if (inSecondary) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -153,6 +172,7 @@ export function SettingsScreen({
   };
 
   const exportIcs = async () => {
+    if (inSecondary) return;
     setBusy(true);
     setError(null);
     try {
@@ -197,6 +217,9 @@ export function SettingsScreen({
   };
 
   const wipe = async () => {
+    // Паника-стирание в запасной сессии запрещено на уровне crypto:
+    // настоящие данные она уничтожить не может и не должна.
+    if (inSecondary) return;
     await cancelAllNotifications();
     await clearWidget();
     await repo.destroy();
@@ -204,6 +227,7 @@ export function SettingsScreen({
   };
 
   const importHistory = async (file: File) => {
+    if (inSecondary) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -234,6 +258,7 @@ export function SettingsScreen({
   };
 
   const exportOwnHistory = async () => {
+    if (inSecondary) return;
     setBusy(true);
     setError(null);
     try {
@@ -257,6 +282,11 @@ export function SettingsScreen({
 
   const saveNotify = async (notify: Profile['notify']) => {
     if (!profile) return;
+    if (inSecondary) {
+      await setProfile({ ...profile, notify });
+      setProfileState({ ...profile, notify });
+      return;
+    }
     const next: Profile = { ...profile, notify };
     await setProfile(next);
     setProfileState(next);
@@ -272,6 +302,11 @@ export function SettingsScreen({
 
   const saveWidget = async (widget: Profile['widget']) => {
     if (!profile) return;
+    if (inSecondary) {
+      await setProfile({ ...profile, widget });
+      setProfileState({ ...profile, widget });
+      return;
+    }
     const next: Profile = { ...profile, widget };
     await setProfile(next);
     setProfileState(next);
@@ -282,6 +317,11 @@ export function SettingsScreen({
 
   const saveAutobackup = async (autobackup: Profile['autobackup']) => {
     if (!profile) return;
+    if (inSecondary) {
+      await setProfile({ ...profile, autobackup });
+      setProfileState({ ...profile, autobackup });
+      return;
+    }
     const next: Profile = { ...profile, autobackup };
     await setProfile(next);
     setProfileState(next);
@@ -290,6 +330,7 @@ export function SettingsScreen({
 
   const pickFolder = async () => {
     if (!profile) return;
+    if (inSecondary) return;
     setBusy(true);
     setError(null);
     try {
@@ -309,6 +350,7 @@ export function SettingsScreen({
 
   const clearFolder = async () => {
     if (!profile) return;
+    if (inSecondary) return;
     setBusy(true);
     try {
       await clearBackupFolder();
@@ -322,6 +364,7 @@ export function SettingsScreen({
   };
 
   const writeNow = async () => {
+    if (inSecondary) return;
     setBusy(true);
     setError(null);
     try {
@@ -351,6 +394,11 @@ export function SettingsScreen({
 
   const saveIconMode = async (iconMode: IconMode) => {
     if (!profile) return;
+    if (inSecondary) {
+      await setProfile({ ...profile, iconMode });
+      setProfileState({ ...profile, iconMode });
+      return;
+    }
     const next: Profile = { ...profile, iconMode };
     await setProfile(next);
     setProfileState(next);
@@ -363,7 +411,68 @@ export function SettingsScreen({
     onChanged();
   };
 
+  // Запасной PIN-код: только основная сессия. Во второй сессии форма
+  // не показывается вовсе — она не должна ничего менять в слотах.
+  const saveSecondPin = async () => {
+    if (inSecondary) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!isValidPinFormat(secondPin)) {
+        setError(t('lock.badFormat'));
+        return;
+      }
+      if (secondPin !== secondConfirm) {
+        setError(t('lock.mismatch'));
+        setSecondConfirm('');
+        return;
+      }
+      const current = await pinSlotStore.load();
+      if (!current) {
+        setError(t('lock.noPin'));
+        return;
+      }
+      // Основной слот сохраняем как есть, запасной заменяем новым.
+      // Запасной PIN не должен совпадать с основным: такой код открыл
+      // бы запасную сессию вместо основной.
+      const slots = await replaceSecondarySlot(current, secondPin, () => newPinSalt());
+      const check = await verifyPin(secondPin, slots);
+      if (check.kind !== 'secondary') {
+        setError(t('lock.mismatch'));
+        return;
+      }
+      await pinSlotStore.save(slots);
+      setSecondPin('');
+      setSecondConfirm('');
+      setNotice(t('lock.secondSaved'));
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeSecondPin = async () => {
+    if (inSecondary) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const current = await pinSlotStore.load();
+      if (!current) return;
+      // Второй слот остаётся на месте, но получает случайный PIN,
+      // который никто не знает: форма записи не меняется.
+      const slots = await replaceSecondarySlot(current, undefined, () => newPinSalt());
+      await pinSlotStore.save(slots);
+      setNotice(t('lock.secondRemoved'));
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const askPermission = async () => {
+    if (inSecondary) return;
     const status = await requestPermission();
     setPerm(status);
     if (status === 'granted' && profile) {
@@ -375,6 +484,10 @@ export function SettingsScreen({
 
   const toggleNotify = async (patch: Partial<Profile['notify']>) => {
     if (!profile) return;
+    if (inSecondary) {
+      await saveNotify({ ...profile.notify, ...patch });
+      return;
+    }
     const next = { ...profile.notify, ...patch };
     const wantsAny = next.cycleEnabled || next.pillEnabled;
     if (wantsAny && perm !== 'granted' && perm !== 'unsupported') {
@@ -572,6 +685,50 @@ export function SettingsScreen({
             <button type="button" className="btn-secondary" onClick={onLockNow}>
               {t('privacy.lock')}
             </button>
+            {!inSecondary && (
+              <div style={{ marginTop: 12 }}>
+                <h3>{t('lock.secondTitle')}</h3>
+                <p className="muted">{t('lock.secondHint')}</p>
+                <label className="field">
+                  {t('privacy.pin')}
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={secondPin}
+                    disabled={busy}
+                    onChange={(e) => setSecondPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                  />
+                </label>
+                <label className="field">
+                  {t('lock.repeat')}
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={secondConfirm}
+                    disabled={busy}
+                    onChange={(e) => setSecondConfirm(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy || secondPin.length < 4}
+                  onClick={() => void saveSecondPin()}
+                >
+                  {t('lock.secondSet')}
+                </button>{' '}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() => void removeSecondPin()}
+                >
+                  {t('lock.secondRemove')}
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <button type="button" className="btn-primary" onClick={onEnablePin}>
@@ -588,7 +745,7 @@ export function SettingsScreen({
           <input
             type="file"
             accept=".json,.csv,application/json,text/csv"
-            disabled={busy}
+            disabled={busy || inSecondary}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void importHistory(f);
@@ -599,7 +756,7 @@ export function SettingsScreen({
         <button
           type="button"
           className="btn-secondary"
-          disabled={busy}
+          disabled={busy || inSecondary}
           onClick={() => void exportOwnHistory()}
         >
           {t('import.exportOwn')}
@@ -622,7 +779,7 @@ export function SettingsScreen({
         <button
           type="button"
           className="btn-primary"
-          disabled={busy || passphrase.length < 8}
+          disabled={busy || passphrase.length < 8 || inSecondary}
           onClick={() => void createBackup()}
         >
           {t('backup.create')}
@@ -643,7 +800,7 @@ export function SettingsScreen({
           <input
             type="file"
             accept="application/json,.json"
-            disabled={busy || restorePassphrase.length < 8}
+            disabled={busy || restorePassphrase.length < 8 || inSecondary}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void restoreBackup(f);
@@ -663,7 +820,7 @@ export function SettingsScreen({
               <input
                 type="checkbox"
                 checked={profile.autobackup.enabled}
-                disabled={!backupSt.configured}
+                disabled={!backupSt.configured || inSecondary}
                 onChange={(e) =>
                   void saveAutobackup({
                     enabled: e.target.checked,
@@ -673,14 +830,14 @@ export function SettingsScreen({
               />
             </label>
             <div className="row-actions">
-              <button type="button" className="btn-secondary" disabled={busy} onClick={() => void pickFolder()}>
+              <button type="button" className="btn-secondary" disabled={busy || inSecondary} onClick={() => void pickFolder()}>
                 {t('backup.autoPick')}
               </button>
-              <button type="button" className="btn-secondary" disabled={busy} onClick={() => void writeNow()}>
+              <button type="button" className="btn-secondary" disabled={busy || inSecondary} onClick={() => void writeNow()}>
                 {t('backup.create')}
               </button>
               {backupSt.configured && (
-                <button type="button" className="btn-secondary" disabled={busy} onClick={() => void clearFolder()}>
+                <button type="button" className="btn-secondary" disabled={busy || inSecondary} onClick={() => void clearFolder()}>
                   {t('backup.autoClear')}
                 </button>
               )}
@@ -699,6 +856,7 @@ export function SettingsScreen({
           {t('stealth.title')}
           <select
             value={profile.iconMode}
+            disabled={inSecondary}
             onChange={(e) => void saveIconMode(e.target.value as IconMode)}
           >
             <option value="default">{t('stealth.default')}</option>
@@ -714,7 +872,7 @@ export function SettingsScreen({
         <button
           type="button"
           className="btn-secondary"
-          disabled={busy}
+          disabled={busy || inSecondary}
           onClick={() => void exportIcs()}
         >
           {t('ics.button')}
@@ -739,7 +897,7 @@ export function SettingsScreen({
         <h2>{t('settings.dangerTitle')}</h2>
         <p>{t('delete.body')}</p>
         {!confirmWipe ? (
-          <button type="button" className="btn-danger" onClick={() => setConfirmWipe(true)}>
+          <button type="button" className="btn-danger" disabled={inSecondary} onClick={() => setConfirmWipe(true)}>
             {t('privacy.panic')}
           </button>
         ) : (
@@ -747,7 +905,7 @@ export function SettingsScreen({
             <p>{t('privacy.panicConfirm1')}</p>
             <p>{t('privacy.panicConfirm2')}</p>
             <div className="row-actions">
-              <button type="button" className="btn-danger" onClick={() => void wipe()}>
+              <button type="button" className="btn-danger" disabled={inSecondary} onClick={() => void wipe()}>
                 {t('privacy.panic')}
               </button>
               <button type="button" className="btn-secondary" onClick={() => setConfirmWipe(false)}>
