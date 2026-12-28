@@ -13,8 +13,12 @@ import {
   type LockState,
 } from '../core/lock';
 import { Today } from '../ui/screens/Today';
+import { CalendarScreen } from '../ui/screens/CalendarScreen';
+import { DiaryScreen } from '../ui/screens/DiaryScreen';
+import { PillScreen } from '../ui/screens/PillScreen';
+import { SettingsScreen } from '../ui/screens/SettingsScreen';
 import { LockScreen } from '../ui/screens/LockScreen';
-import { t } from '../ui/strings';
+import { t, tStatic, type StaticStringKey } from '../ui/strings';
 
 function pickKeystore(): Keystore {
   // На устройстве — Android Keystore; в веб-витрине/тестах — память-заглушка.
@@ -22,13 +26,28 @@ function pickKeystore(): Keystore {
   return cap?.isNativePlatform?.() ? androidKeystore : memoryKeystore();
 }
 
-type Gate = 'loading' | 'unlock' | 'app' | 'set-pin';
+type Gate = 'loading' | 'unlock' | 'app' | 'set-pin' | 'wiped';
+type Tab = 'today' | 'calendar' | 'diary' | 'more';
+
+const TABS: Array<{ id: Tab; labelKey: StaticStringKey }> = [
+  { id: 'today', labelKey: 'nav.today' },
+  { id: 'calendar', labelKey: 'nav.calendar' },
+  { id: 'diary', labelKey: 'nav.diary' },
+  { id: 'more', labelKey: 'nav.more' },
+];
 
 export function App() {
   const [gate, setGate] = useState<Gate>('loading');
+  const [tab, setTab] = useState<Tab>('today');
+  const [moreTab, setMoreTab] = useState<'pill' | 'settings'>('settings');
   const [lockState, setLockState] = useState<LockState>(initialLockState);
   const [pinEnabled, setPinEnabled] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const lastActivity = useRef(Date.now());
+  const keystoreRef = useRef<Keystore | null>(null);
+
+  const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const lockNow = useCallback(() => {
     if (pinEnabled) setGate('unlock');
@@ -36,11 +55,18 @@ export function App() {
 
   useEffect(() => {
     void (async () => {
-      await initCrypto(pickKeystore());
-      const settings = await getLockSettings();
-      setPinEnabled(settings.pinEnabled);
-      setGate(settings.pinEnabled ? 'unlock' : 'app');
-      lastActivity.current = Date.now();
+      try {
+        const ks = pickKeystore();
+        keystoreRef.current = ks;
+        await initCrypto(ks);
+        const settings = await getLockSettings();
+        setPinEnabled(settings.pinEnabled);
+        setGate(settings.pinEnabled ? 'unlock' : 'app');
+        lastActivity.current = Date.now();
+      } catch {
+        setLoadError(t('err.generic'));
+        setGate('app');
+      }
     })();
   }, []);
 
@@ -68,10 +94,6 @@ export function App() {
     };
   }, [gate, pinEnabled, lockNow]);
 
-  const enablePin = async () => {
-    setGate('set-pin');
-  };
-
   const disablePin = async () => {
     await clearPinRecord();
     await setLockSettings({ pinEnabled: false, idleMs: LOCK_AFTER_MS });
@@ -79,40 +101,130 @@ export function App() {
     setGate('app');
   };
 
-  if (gate === 'loading') return <main aria-busy="true" />;
+  const handleWiped = async () => {
+    // После стирания нужен новый DEK: initCrypto создаст его поверх очищенной meta.
+    await clearPinRecord();
+    await setLockSettings({ pinEnabled: false, idleMs: LOCK_AFTER_MS });
+    setPinEnabled(false);
+    if (keystoreRef.current) await initCrypto(keystoreRef.current);
+    setTab('today');
+    setMoreTab('settings');
+    setGate('wiped');
+    bump();
+  };
+
+  const startAgain = () => {
+    setGate('app');
+    setTab('today');
+    bump();
+  };
+
+  if (gate === 'loading') return <main aria-busy="true" className="screen" />;
+
+  if (gate === 'wiped') {
+    return (
+      <main className="screen lock-screen">
+        <h1>{t('delete.doneTitle')}</h1>
+        <p>{t('delete.body')}</p>
+        <button type="button" className="btn-primary" onClick={startAgain}>
+          {t('delete.startAgain')}
+        </button>
+      </main>
+    );
+  }
 
   if (gate === 'unlock' || gate === 'set-pin') {
     return (
-      <LockScreen
-        mode={gate === 'unlock' ? 'unlock' : 'set'}
-        lockState={lockState}
-        onLockState={setLockState}
-        onUnlocked={() => {
-          if (gate === 'set-pin') {
-            void (async () => {
-              await setLockSettings({ pinEnabled: true, idleMs: LOCK_AFTER_MS });
-              setPinEnabled(true);
-            })();
-          }
-          lastActivity.current = Date.now();
-          setGate('app');
-        }}
-        onCancel={gate === 'set-pin' ? () => setGate('app') : undefined}
-      />
+      <div className="lock-screen">
+        <LockScreen
+          mode={gate === 'unlock' ? 'unlock' : 'set'}
+          lockState={lockState}
+          onLockState={setLockState}
+          onUnlocked={() => {
+            if (gate === 'set-pin') {
+              void (async () => {
+                await setLockSettings({ pinEnabled: true, idleMs: LOCK_AFTER_MS });
+                setPinEnabled(true);
+              })();
+            }
+            lastActivity.current = Date.now();
+            setGate('app');
+          }}
+          onCancel={gate === 'set-pin' ? () => setGate('app') : undefined}
+        />
+      </div>
     );
   }
 
   return (
-    <>
-      <Today />
-      <section aria-label={t('privacy.title')}>
-        {pinEnabled ? (
-          <button onClick={() => void disablePin()}>{t('lock.disable')}</button>
-        ) : (
-          <button onClick={() => void enablePin()}>{t('lock.enable')}</button>
-        )}
-        {pinEnabled && <button onClick={lockNow}>{t('privacy.lock')}</button>}
-      </section>
-    </>
+    <div className="app-shell">
+      {loadError && (
+        <p className="error-text" role="alert" style={{ margin: 12 }}>
+          {loadError}
+        </p>
+      )}
+      {tab === 'today' && (
+        <Today
+          refreshKey={refreshKey}
+          onOpenCalendar={() => setTab('calendar')}
+          onOpenDiary={() => setTab('diary')}
+        />
+      )}
+      {tab === 'calendar' && <CalendarScreen refreshKey={refreshKey} onChanged={bump} />}
+      {tab === 'diary' && (
+        <DiaryScreen
+          refreshKey={refreshKey}
+          onOpenCalendar={() => setTab('calendar')}
+          onChanged={bump}
+        />
+      )}
+      {tab === 'more' && (
+        <>
+          <nav className="row-actions" aria-label={t('settings.title')} style={{ padding: '12px 16px 0', maxWidth: 640, margin: '0 auto', width: '100%' }}>
+            <button
+              type="button"
+              className={moreTab === 'pill' ? 'chip chip--active' : 'chip'}
+              aria-pressed={moreTab === 'pill'}
+              onClick={() => setMoreTab('pill')}
+            >
+              {t('pill.title')}
+            </button>
+            <button
+              type="button"
+              className={moreTab === 'settings' ? 'chip chip--active' : 'chip'}
+              aria-pressed={moreTab === 'settings'}
+              onClick={() => setMoreTab('settings')}
+            >
+              {t('settings.title')}
+            </button>
+          </nav>
+          {moreTab === 'pill' ? (
+            <PillScreen refreshKey={refreshKey} onChanged={bump} />
+          ) : (
+            <SettingsScreen
+              pinEnabled={pinEnabled}
+              onEnablePin={() => setGate('set-pin')}
+              onDisablePin={() => void disablePin()}
+              onLockNow={lockNow}
+              onChanged={bump}
+              onWiped={() => void handleWiped()}
+            />
+          )}
+        </>
+      )}
+
+      <nav className="bottom-nav" aria-label={t('app.name')}>
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={tab === item.id ? 'page' : undefined}
+            onClick={() => setTab(item.id)}
+          >
+            {tStatic(item.labelKey)}
+          </button>
+        ))}
+      </nav>
+    </div>
   );
 }

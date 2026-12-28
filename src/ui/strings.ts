@@ -17,9 +17,18 @@ export const strings = {
   'common.done': 'Готово',
   'common.retry': 'Повторить',
   'common.show': 'Показать',
+  'common.edit': 'Изменить',
+  'common.add': 'Добавить',
+  'common.remove': 'Убрать',
+  'common.reset': 'Сбросить',
 
   'app.name': 'Ритм',
   'app.tagline': 'Ваш цикл. Только в вашем телефоне.',
+
+  'nav.today': 'Сегодня',
+  'nav.calendar': 'Календарь',
+  'nav.diary': 'Дневник',
+  'nav.more': 'Ещё',
 
   'onboard.title': 'Без аккаунта и без интернета',
   'onboard.promise': 'Записи остаются на устройстве. Мы их не получаем и не можем восстановить.',
@@ -33,6 +42,12 @@ export const strings = {
   'today.markEnd': 'Закончились',
   'today.marked': 'Отмечено',
   'today.edit': 'Изменить день',
+  'today.markedStart': 'Начало отмечено на сегодня',
+  'today.markedEnd': 'Сегодня отмечено последним днём',
+  'today.noStartToEnd': 'Сначала отметьте начало месячных',
+  'today.nextStart': 'Следующее начало: {range}',
+  'today.cycleDayOf': 'День цикла {n}',
+  'today.openCalendar': 'Открыть календарь',
   'phase.menstrual': 'Менструация',
   'phase.follicular': 'Фолликулярная фаза',
   'phase.ovulatory': 'Овуляторная фаза',
@@ -62,6 +77,24 @@ export const strings = {
   'cal.legendForecast': 'Ожидаемое начало',
   'cal.legendOvulation': 'Овуляция (оценка)',
   'cal.cellA11y': '{date}, день цикла {n}, {phase}',
+  'cal.goToday': 'Сегодня',
+  'cal.cellNoCycle': '{date}, день цикла не определён',
+  'cal.noDataDay': 'За этот день пока нет записей',
+  'cal.addPeriod': 'Отметить начало здесь',
+  'cal.removePeriod': 'Убрать начало этого дня',
+  'cal.addEnd': 'Отметить конец здесь',
+  'cal.flowLabel': 'Выделения',
+  'cal.flow0': 'Нет',
+  'cal.flow1': 'Слабо',
+  'cal.flow2': 'Обычно',
+  'cal.flow3': 'Обильно',
+  'cal.wd0': 'Пн',
+  'cal.wd1': 'Вт',
+  'cal.wd2': 'Ср',
+  'cal.wd3': 'Чт',
+  'cal.wd4': 'Пт',
+  'cal.wd5': 'Сб',
+  'cal.wd6': 'Вс',
 
   'sym.title': 'Самочувствие',
   'sym.add': 'Добавить',
@@ -73,6 +106,14 @@ export const strings = {
   'sym.discharge': 'Выделения',
   'sym.energy': 'Энергия',
   'sym.note': 'Заметка',
+  'sym.customPlaceholder': 'Например, тошнота',
+  'sym.saved': 'Сохранено',
+  'sym.emptyDiary': 'Пока нет записей в дневнике',
+  'sym.recentTitle': 'Последние записи',
+  'sym.pickDate': 'Выбрать день',
+  'sym.removeDay': 'Удалить запись дня',
+  'sym.dayTitle': 'День {date}',
+  'sym.flowNone': 'Без оценки',
 
   'pill.title': 'Таблетки',
   'pill.take': 'Принять',
@@ -80,6 +121,30 @@ export const strings = {
   'pill.missed': 'Пропущено',
   'pill.newPack': 'Новая упаковка',
   'pill.scheme': 'Схема {active}+{break}',
+  'pill.packStart': 'Начало упаковки',
+  'pill.schemeLabel': 'Схема приёма',
+  'pill.scheme217': '21 + 7',
+  'pill.scheme244': '24 + 4',
+  'pill.activeDay': 'Активный день {n}',
+  'pill.breakDay': 'День перерыва {n}',
+  'pill.markTaken': 'Принято',
+  'pill.markMissed': 'Пропущено',
+  'pill.stateNone': 'Не отмечено',
+  'pill.newPackHint': 'Новая упаковка начнётся сегодня, а схема применится к дням ниже.',
+  'pill.onlyCoc': 'Учёт таблеток относится к режиму приёма КОК в настройках ниже.',
+
+  'settings.title': 'Настройки',
+  'settings.modeLabel': 'Режим учёта',
+  'settings.modeNatural': 'Обычный цикл',
+  'settings.modeCoc': 'Приём КОК',
+  'settings.modePostpartum': 'После родов',
+  'settings.modePerimenopause': 'Перименопауза',
+  'settings.lutealLabel': 'Длина второй фазы, дней',
+  'settings.fallbackLabel': 'Обычная длина цикла, дней',
+  'settings.saved': 'Настройки сохранены',
+  'settings.dangerTitle': 'Опасная зона',
+  'settings.versionLine': 'Версия приложения: {v}',
+  'settings.stringsVersionLine': 'Версия текстов: {v}',
 
   'import.title': 'Перенос истории',
   'import.pick': 'Выбрать файл выгрузки',
@@ -95,6 +160,11 @@ export const strings = {
   'backup.passphraseHint': 'Без неё копию не открыть. Мы не сможем её восстановить.',
   'backup.restore': 'Восстановить из копии',
   'backup.cloudWarn': 'Файл зашифрован. Куда его отправить — решаете вы.',
+  'backup.savedFile': 'Копия создана. Сохраните файл в надёжном месте.',
+  'backup.merged': 'Добавлено записей из копии: {n}',
+  'backup.badPassphrase': 'Не удалось открыть копию. Проверьте парольную фразу.',
+  'backup.badFile': 'Файл повреждён или имеет другой формат.',
+  'backup.pickFile': 'Выбрать файл копии',
 
   'privacy.title': 'Приватность',
   'privacy.lock': 'Заблокировать',
@@ -120,6 +190,8 @@ export const strings = {
 
   'delete.title': 'Удалить все данные',
   'delete.body': 'Все записи на устройстве будут удалены. Это действие нельзя отменить.',
+  'delete.doneTitle': 'Данные на этом устройстве удалены',
+  'delete.startAgain': 'Начать заново',
 
   'notify.normalTitle': 'Напоминание',
   'notify.normalBody': 'Скоро начало цикла',
@@ -147,13 +219,23 @@ export const strings = {
 
 export type StringKey = keyof typeof strings;
 
-type Params<K extends StringKey> = (typeof strings)[K] extends `${string}{${infer P}}${string}`
-  ? { [key in P & string]: string | number }
-  : Record<string, never>;
+/** Все {param} из шаблона, включая второй и следующие (важно для строк с 2+ параметрами). */
+type ParamNames<S extends string> =
+  S extends `${string}{${infer Head}}${infer Rest}`
+    ? Head | ParamNames<Rest>
+    : never;
+
+type Params<K extends StringKey> = ParamNames<(typeof strings)[K]> extends infer P
+  ? [P] extends [never]
+    ? Record<string, never>
+    : { [key in P & string]: string | number }
+  : never;
 
 export function t<K extends StringKey>(
   key: K,
-  ...rest: [Params<K>] extends [Record<string, never>] ? [params?: Record<string, never>] : [params: Params<K>]
+  ...rest: [ParamNames<(typeof strings)[K]>] extends [never]
+    ? [params?: Record<string, never>]
+    : [params: Params<K>]
 ): string {
   const params = rest[0] as Record<string, string | number> | undefined;
   let s: string = strings[key];
@@ -164,6 +246,15 @@ export function t<K extends StringKey>(
   }
   if (s.includes('{')) throw new Error(`strings: не передан параметр для ${key}`);
   return s;
+}
+
+/** Строки без параметров, ключ приходит переменной (навигация, фазы, режимы). */
+export type StaticStringKey = {
+  [K in StringKey]: [ParamNames<(typeof strings)[K]>] extends [never] ? K : never;
+}[StringKey];
+
+export function tStatic(key: StaticStringKey): string {
+  return strings[key];
 }
 
 export const FORECAST_KEY: Record<Status, StringKey> = {

@@ -2,6 +2,7 @@
   --bg: #14121b;
   --surface: #1d1a27;
   --surface-2: #272333;
+  --border: #342f45;
   --text: #f3f0fa;
   --text-2: #b5afc6;
   --period: #e8665d;
@@ -9,7 +10,13 @@
   --fertile: #3cc3b0;
   --fertile-soft: #3cc3b033;
   --ovulation: #f2b84b;
+  --ovulation-soft: #f2b84b33;
   --luteal: #8e86c9;
+  --danger: #e5484d;
+  --danger-soft: #e5484d22;
+  --ok: #46a758;
+  --radius: 16px;
+  --radius-sm: 10px;
   color-scheme: dark;
 }
 
@@ -18,10 +25,16 @@
     --bg: #faf8f5;
     --surface: #ffffff;
     --surface-2: #f0ece6;
+    --border: #e3ddd3;
     --text: #1c1a22;
     --text-2: #5e5968;
+    --danger-soft: #e5484d14;
     color-scheme: light;
   }
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
@@ -30,4 +43,418 @@ body {
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
+  line-height: 1.45;
+}
+
+h1 {
+  font-size: 1.55rem;
+  margin: 0.2em 0 0.4em;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin: 0.8em 0 0.4em;
+}
+
+h3 {
+  font-size: 1rem;
+  margin: 1em 0 0.35em;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  min-height: 44px;
+  width: 100%;
+}
+
+textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+:focus-visible {
+  outline: 2px solid var(--fertile);
+  outline-offset: 2px;
+}
+
+/* ---------- каркас ---------- */
+
+.app-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.screen {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 16px 96px;
+}
+
+.screen-head {
+  margin-bottom: 8px;
+}
+
+.brand {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.tagline {
+  color: var(--text-2);
+  margin: 2px 0 0;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.card--danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.hero {
+  text-align: left;
+}
+
+.phase {
+  color: var(--fertile);
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.next-start {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 4px 0;
+}
+
+.forecast-text {
+  margin: 6px 0;
+}
+
+.warn {
+  color: var(--ovulation);
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.disclaimer {
+  color: var(--text-2);
+  font-size: 0.85rem;
+  margin-top: 16px;
+}
+
+.notice {
+  background: var(--fertile-soft);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.error-text {
+  background: var(--danger-soft);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.ok-text {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.warn-text {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* ---------- кнопки ---------- */
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost,
+.btn-danger {
+  border-radius: 999px;
+  padding: 10px 18px;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--period);
+  color: #fff;
+}
+
+.btn-secondary {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--fertile);
+  padding: 8px 12px;
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn-danger-ghost {
+  background: transparent;
+  color: var(--danger);
+  border: none;
+  padding: 8px 4px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.field {
+  display: block;
+  margin: 10px 0;
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  margin-top: 6px;
+  font-weight: 400;
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.inline-form input {
+  flex: 1;
+}
+
+/* ---------- нижняя навигация ---------- */
+
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+  z-index: 10;
+}
+
+.bottom-nav button {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  padding: 10px 4px 8px;
+  font-size: 0.85rem;
+  min-height: 56px;
+}
+
+.bottom-nav button[aria-current='page'] {
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: inset 0 2px 0 var(--period);
+}
+
+/* ---------- календарь ---------- */
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-weekdays,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.cal-weekdays {
+  color: var(--text-2);
+  font-size: 0.8rem;
+  text-align: center;
+  margin-top: 8px;
+}
+
+.cal-cell {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.95rem;
+  min-height: 44px;
+}
+
+.cal-cell--outside {
+  opacity: 0.35;
+}
+
+.cal-cell--today {
+  border-color: var(--fertile);
+  font-weight: 700;
+}
+
+.cal-cell--selected {
+  border-color: var(--text);
+  outline: 2px solid var(--text-2);
+}
+
+.cal-cell--period {
+  background: var(--period-soft);
+  border-color: var(--period);
+  font-weight: 700;
+}
+
+.cal-cell--forecast {
+  background: var(--fertile-soft);
+}
+
+.cal-cell--ovulation {
+  background: var(--ovulation-soft);
+  border-color: var(--ovulation);
+}
+
+.legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 0;
+  margin: 12px 0;
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+.dot-period {
+  background: var(--period);
+}
+
+.dot-forecast {
+  background: var(--fertile);
+}
+
+.dot-ovulation {
+  background: var(--ovulation);
+}
+
+/* ---------- дневник и таблетки ---------- */
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.chip {
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 8px 14px;
+}
+
+.chip--active {
+  background: var(--fertile);
+  color: #10201c;
+  border-color: var(--fertile);
+  font-weight: 700;
+}
+
+.chip--active-danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+  font-weight: 700;
+}
+
+.chip--static {
+  cursor: default;
+}
+
+.diary-list,
+.pill-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.diary-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pill-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pill-item:last-child {
+  border-bottom: none;
+}
+
+.lock-screen {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 32px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

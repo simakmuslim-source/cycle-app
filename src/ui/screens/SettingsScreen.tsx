@@ -1,0 +1,278 @@
+import { useEffect, useState } from 'react';
+import type { Mode } from '../../core/cycle/predict';
+import { exportBackup, importBackup, type BackupFile } from '../../db/crypto';
+import * as repo from '../../db/repo';
+import { getProfile, setProfile, type Profile } from '../../db/profile-store';
+import { t, tStatic, STRINGS_VERSION, type StaticStringKey } from '../strings';
+
+const MODE_KEYS: Record<Mode, StaticStringKey> = {
+  natural: 'settings.modeNatural',
+  coc: 'settings.modeCoc',
+  postpartum: 'settings.modePostpartum',
+  perimenopause: 'settings.modePerimenopause',
+};
+
+interface Props {
+  pinEnabled: boolean;
+  onEnablePin: () => void;
+  onDisablePin: () => void;
+  onLockNow: () => void;
+  onChanged: () => void;
+  onWiped: () => void;
+}
+
+export function SettingsScreen({
+  pinEnabled,
+  onEnablePin,
+  onDisablePin,
+  onLockNow,
+  onChanged,
+  onWiped,
+}: Props) {
+  const [profile, setProfileState] = useState<Profile | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [restorePassphrase, setRestorePassphrase] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmWipe, setConfirmWipe] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getProfile().then((p) => {
+      if (alive) setProfileState(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const saveProfile = async (next: Profile) => {
+    await setProfile(next);
+    setProfileState(next);
+    setNotice(t('settings.saved'));
+    onChanged();
+  };
+
+  const createBackup = async () => {
+    if (passphrase.length < 8) {
+      setError(t('backup.badPassphrase'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const file = await exportBackup(passphrase);
+      const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cycle-backup.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice(t('backup.savedFile'));
+      setPassphrase('');
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreBackup = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const text = await file.text();
+      let parsed: BackupFile;
+      try {
+        parsed = JSON.parse(text) as BackupFile;
+      } catch {
+        setError(t('backup.badFile'));
+        return;
+      }
+      let payloads;
+      try {
+        payloads = await importBackup(parsed, restorePassphrase);
+      } catch {
+        setError(t('backup.badPassphrase'));
+        return;
+      }
+      const { added } = await repo.importPayloads(payloads);
+      setNotice(t('backup.merged', { n: added }));
+      setRestorePassphrase('');
+      onChanged();
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const wipe = async () => {
+    await repo.destroy();
+    onWiped();
+  };
+
+  if (!profile) return <main className="screen" aria-busy="true" />;
+
+  return (
+    <main className="screen" data-testid="settings-screen">
+      <h1>{t('settings.title')}</h1>
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+
+      <section className="card">
+        <h2>{t('settings.modeLabel')}</h2>
+        <label className="field">
+          {t('settings.modeLabel')}
+          <select
+            value={profile.mode}
+            onChange={(e) => void saveProfile({ ...profile, mode: e.target.value as Mode })}
+          >
+            {(Object.keys(MODE_KEYS) as Mode[]).map((mode) => (
+              <option key={mode} value={mode}>
+                {tStatic(MODE_KEYS[mode])}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          {t('settings.lutealLabel')}
+          <input
+            type="number"
+            min={10}
+            max={16}
+            value={profile.luteal}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setProfileState({ ...profile, luteal: v });
+            }}
+            onBlur={() => void saveProfile(profile)}
+          />
+        </label>
+        <label className="field">
+          {t('settings.fallbackLabel')}
+          <input
+            type="number"
+            min={15}
+            max={90}
+            value={profile.fallbackLength}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setProfileState({ ...profile, fallbackLength: v });
+            }}
+            onBlur={() => void saveProfile(profile)}
+          />
+        </label>
+      </section>
+
+      <section className="card" aria-label={t('privacy.title')}>
+        <h2>{t('privacy.title')}</h2>
+        <p className="muted">{t('lock.hint')}</p>
+        {pinEnabled ? (
+          <>
+            <button type="button" className="btn-secondary" onClick={onDisablePin}>
+              {t('lock.disable')}
+            </button>{' '}
+            <button type="button" className="btn-secondary" onClick={onLockNow}>
+              {t('privacy.lock')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn-primary" onClick={onEnablePin}>
+            {t('lock.enable')}
+          </button>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>{t('backup.title')}</h2>
+        <p className="muted">{t('backup.passphraseHint')}</p>
+        <p className="muted">{t('backup.cloudWarn')}</p>
+        <label className="field">
+          {t('backup.passphrase')}
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={busy || passphrase.length < 8}
+          onClick={() => void createBackup()}
+        >
+          {t('backup.create')}
+        </button>
+
+        <h3>{t('backup.restore')}</h3>
+        <label className="field">
+          {t('backup.passphrase')}
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={restorePassphrase}
+            onChange={(e) => setRestorePassphrase(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          {t('backup.pickFile')}
+          <input
+            type="file"
+            accept="application/json,.json"
+            disabled={busy || restorePassphrase.length < 8}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void restoreBackup(f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      </section>
+
+      <section className="card card--danger">
+        <h2>{t('settings.dangerTitle')}</h2>
+        <p>{t('delete.body')}</p>
+        {!confirmWipe ? (
+          <button type="button" className="btn-danger" onClick={() => setConfirmWipe(true)}>
+            {t('privacy.panic')}
+          </button>
+        ) : (
+          <>
+            <p>{t('privacy.panicConfirm1')}</p>
+            <p>{t('privacy.panicConfirm2')}</p>
+            <div className="row-actions">
+              <button type="button" className="btn-danger" onClick={() => void wipe()}>
+                {t('privacy.panic')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setConfirmWipe(false)}>
+                {t('common.cancel')}
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>{t('about.title')}</h2>
+        <p>{t('about.notMedical')}</p>
+        <p className="muted">{t('settings.versionLine', { v: '0.1.0' })}</p>
+        <p className="muted">{t('settings.stringsVersionLine', { v: STRINGS_VERSION })}</p>
+      </section>
+    </main>
+  );
+}

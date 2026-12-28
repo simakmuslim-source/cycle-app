@@ -33,3 +33,30 @@ export function plural(n: number, forms: readonly [string, string, string]): str
 export const days = (n: number): string => `${n} ${plural(n, ['день', 'дня', 'дней'])}`;
 export const cycles = (n: number): string =>
   `${n} ${plural(n, ['цикл', 'цикла', 'циклов'])}`;
+
+const FULL = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const SHORT = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
+
+/** Полная дата: «5 января 2027». */
+export function fullDateRu(d: EpochDay): string {
+  return FULL.format(asDate(d));
+}
+
+/** Короткая дата: «5 янв.» — для списков дневника. */
+export function shortDateRu(d: EpochDay): string {
+  return SHORT.format(asDate(d));
+}
+
+/** ISO-строка для <input type="date"> и ключей дневника. */
+export function isoOf(d: EpochDay): string {
+  return toISO(d);
+}
