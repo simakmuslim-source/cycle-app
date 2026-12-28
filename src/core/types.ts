@@ -23,6 +23,8 @@ export type Payload =
         /** За сколько дней до окна прогноза предупреждать (1–3). */
         cycleLeadDays: number;
       };
+      /** Настройки домашнего виджета — тоже в зашифрованной записи профиля. */
+      widget?: { enabled: boolean; neutral: boolean };
       /** Начало текущей упаковки КОК (ISO) и её схема — источник расписания таблеток. */
       pack?: { start: ISODate; scheme: string };
     };

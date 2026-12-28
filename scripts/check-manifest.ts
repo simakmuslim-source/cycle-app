@@ -33,5 +33,31 @@ if (!m.includes('android:allowBackup="false"')) {
   console.error('manifest: allowBackup должен быть "false"');
   process.exit(1);
 }
-console.log(`manifest ok (${path}): сеть отсутствует`);
+// Sprint 7: виджет должен быть объявлен; провайдер только отображает строки
+// из SharedPreferences, подготовленные JS, и базу данных не читает.
+if (path.endsWith('src/main/AndroidManifest.xml')) {
+  const required = [
+    'CycleWidgetProvider',
+    'android.appwidget.action.APPWIDGET_UPDATE',
+    '@xml/cycle_widget_info',
+  ];
+  const missing = required.filter((r) => !m.includes(r));
+  if (missing.length) {
+    console.error('manifest: виджет не объявлен полностью, нет:', missing.join(', '));
+    process.exit(1);
+  }
+  const providerSrc = readFileSync(
+    'android/app/src/main/java/ru/cycleapp/widget/CycleWidgetProvider.java',
+    'utf8',
+  );
+  if (
+    !providerSrc.includes('SharedPreferences') ||
+    providerSrc.includes('Dexie') ||
+    providerSrc.includes('open(')
+  ) {
+    console.error('manifest: провайдер виджета не должен читать базу данных');
+    process.exit(1);
+  }
+}
+console.log(`manifest ok (${path}): сеть отсутствует, виджет объявлен`);
 void globSync;

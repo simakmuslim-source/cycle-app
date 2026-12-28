@@ -4,4 +4,8 @@
     <string name="title_activity_main">Cycle</string>
     <string name="package_name">ru.cycleapp.app</string>
     <string name="custom_url_scheme">ru.cycleapp.app</string>
+    <string name="widget_label">Ритм</string>
+    <string name="widget_description">Прогноз и день цикла на главном экране</string>
+    <string name="widget_placeholder_title">Ритм</string>
+    <string name="widget_placeholder_body">Откройте приложение, чтобы заполнить виджет</string>
 </resources>

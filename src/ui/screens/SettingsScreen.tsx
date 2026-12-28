@@ -14,6 +14,7 @@ import {
   type NotifyPermission,
 } from '../../platform/notify';
 import { t, tStatic, STRINGS_VERSION, type StaticStringKey } from '../strings';
+import { clearWidget, syncWidget } from '../../platform/widget';
 
 const MODE_KEYS: Record<Mode, StaticStringKey> = {
   natural: 'settings.modeNatural',
@@ -132,6 +133,7 @@ export function SettingsScreen({
 
   const wipe = async () => {
     await cancelAllNotifications();
+    await clearWidget();
     await repo.destroy();
     onWiped();
   };
@@ -200,6 +202,16 @@ export function SettingsScreen({
       const { exactWarning } = await syncNotifications();
       setNotice(exactWarning ? t('notify.exactOff') : t('notify.enabled'));
     }
+    onChanged();
+  };
+
+  const saveWidget = async (widget: Profile['widget']) => {
+    if (!profile) return;
+    const next: Profile = { ...profile, widget };
+    await setProfile(next);
+    setProfileState(next);
+    await syncWidget();
+    setNotice(widget.enabled ? t('widget.enabled') : t('widget.disabled'));
     onChanged();
   };
 
@@ -377,6 +389,28 @@ export function SettingsScreen({
             </button>
           </>
         )}
+      </section>
+
+      <section className="card">
+        <h2>{t('widget.title')}</h2>
+        <label className="field">
+          <span>{t('widget.toggle')}</span>
+          <input
+            type="checkbox"
+            checked={profile.widget.enabled}
+            onChange={(e) => void saveWidget({ ...profile.widget, enabled: e.target.checked })}
+          />
+        </label>
+        <label className="field">
+          <span>{t('widget.neutralToggle')}</span>
+          <input
+            type="checkbox"
+            checked={profile.widget.neutral}
+            onChange={(e) => void saveWidget({ ...profile.widget, neutral: e.target.checked })}
+          />
+        </label>
+        <p className="muted">{t('widget.neutralHint')}</p>
+        <p className="muted">{t('widget.hint')}</p>
       </section>
 
       <section className="card" aria-label={t('privacy.title')}>

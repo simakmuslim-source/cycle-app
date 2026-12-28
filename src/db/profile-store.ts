@@ -5,14 +5,17 @@ import { migratePayload } from './types';
 import { open, seal } from './crypto';
 
 import type { NotifySettings, PackInfo } from '../core/notify-plan';
+import type { WidgetSettings } from '../core/widget';
 
 export type { NotifySettings, PackInfo };
+export type { WidgetSettings };
 
 export interface Profile {
   mode: Mode;
   luteal: number;
   fallbackLength: number;
   notify: NotifySettings;
+  widget: WidgetSettings;
   pack: PackInfo | null;
 }
 
@@ -25,13 +28,24 @@ export const DEFAULT_NOTIFY: NotifySettings = {
   cycleLeadDays: 1,
 };
 
+export const DEFAULT_WIDGET: WidgetSettings = { enabled: false, neutral: true };
+
 export const DEFAULT_PROFILE: Profile = {
   mode: 'natural',
   luteal: 14,
   fallbackLength: 28,
   notify: { ...DEFAULT_NOTIFY },
+  widget: { ...DEFAULT_WIDGET },
   pack: null,
 };
+
+function sanitizeWidget(raw: WidgetSettings | undefined): WidgetSettings {
+  if (!raw) return { ...DEFAULT_WIDGET };
+  return {
+    enabled: raw.enabled === true,
+    neutral: raw.neutral !== false,
+  };
+}
 
 function sanitizeNotify(raw: Profile['notify'] | undefined): NotifySettings {
   if (!raw) return { ...DEFAULT_NOTIFY };
@@ -67,6 +81,7 @@ export async function getProfile(): Promise<Profile> {
           luteal: p.luteal,
           fallbackLength: p.fallbackLength,
           notify: sanitizeNotify(p.notify),
+          widget: sanitizeWidget(p.widget),
           pack: p.pack ?? null,
         };
       }
@@ -74,7 +89,7 @@ export async function getProfile(): Promise<Profile> {
       // Чужая/повреждённая запись не должна ломать чтение профиля.
     }
   }
-  return { ...DEFAULT_PROFILE, notify: { ...DEFAULT_NOTIFY } };
+  return { ...DEFAULT_PROFILE, notify: { ...DEFAULT_NOTIFY }, widget: { ...DEFAULT_WIDGET } };
 }
 
 export async function setProfile(profile: Profile): Promise<void> {
@@ -95,6 +110,7 @@ export async function setProfile(profile: Profile): Promise<void> {
     luteal: profile.luteal,
     fallbackLength: profile.fallbackLength,
     notify: sanitizeNotify(profile.notify),
+    widget: sanitizeWidget(profile.widget),
     ...(profile.pack ? { pack: { start: profile.pack.start as ISODate, scheme: profile.pack.scheme } } : {}),
   };
   await db.records.put({ id: crypto.randomUUID(), blob: await seal(payload) });

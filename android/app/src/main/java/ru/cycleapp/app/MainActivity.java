@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // Наш Keystore-плагин не из npm: регистрируем вручную до загрузки моста.
         registerPlugin(ru.cycleapp.keystore.KeystorePlugin.class);
+        registerPlugin(ru.cycleapp.widget.WidgetPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

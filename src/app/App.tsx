@@ -21,6 +21,7 @@ import { SettingsScreen } from '../ui/screens/SettingsScreen';
 import { LockScreen } from '../ui/screens/LockScreen';
 import { t, tStatic, type StaticStringKey } from '../ui/strings';
 import { syncNotifications } from '../platform/notify';
+import { syncWidget } from '../platform/widget';
 
 function pickKeystore(): Keystore {
   // На устройстве — Android Keystore; в веб-витрине/тестах — память-заглушка.
@@ -102,6 +103,7 @@ export function App() {
   useEffect(() => {
     if (gate !== 'app') return;
     void syncNotifications();
+    void syncWidget();
   }, [gate, refreshKey]);
 
   const disablePin = async () => {
