@@ -4,7 +4,16 @@ export type ISODate = `${number}-${number}-${number}`;
 
 export type Payload =
   | { t: 'period'; v: 1; start: ISODate; end: ISODate | null }
-  | { t: 'day'; v: 1; date: ISODate; symptoms: string[]; flow?: 0 | 1 | 2 | 3; note?: string }
+  | {
+      t: 'day';
+      v: 1;
+      date: ISODate;
+      symptoms: string[];
+      flow?: 0 | 1 | 2 | 3;
+      note?: string;
+      /** Базальная температура, сотые градуса Цельсия (3650 = 36.50 °C). Опционально. */
+      tempCenti?: number;
+    }
   | { t: 'pill'; v: 1; date: ISODate; scheme: string; taken: boolean }
   | {
       t: 'profile';
@@ -36,6 +45,12 @@ export type Payload =
       iconMode?: 'default' | 'calc' | 'notes';
       /** Начало текущей упаковки КОК (ISO) и её схема — источник расписания таблеток. */
       pack?: { start: ISODate; scheme: string };
+      /**
+       * Цель наблюдений (Sprint 12): контекст экрана «Сегодня» и БТТ.
+       * 'cycle' — обычный учёт цикла; 'planning' — планирование, БТТ на виду;
+       * 'pregnancy' — беременность, прогноз цикла не показывается.
+       */
+      goal?: 'cycle' | 'planning' | 'pregnancy';
     };
 
 export function naturalKey(p: Payload): string {

@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { predict, type Forecast } from '../../core/cycle/predict';
-import { today as todayDay, toISO, type EpochDay } from '../../core/time';
+import { today as todayDay, toEpochDay, toISO, type EpochDay } from '../../core/time';
 import * as repo from '../../db/repo';
 import { getProfile } from '../../db/profile-store';
 import { t, tStatic } from '../strings';
 import { fullDateRu } from '../format';
+import {
+  analyzeBbt,
+  formatTempCenti,
+  parseTempCenti,
+  windowSinceCycle,
+  type TempPoint,
+} from '../../core/bbt';
 import {
   monthGrid,
   monthTitle,
@@ -42,6 +49,9 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
   const [dayData, setDayData] = useState<repo.DayPayload | null>(null);
   const [custom, setCustom] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [tempText, setTempText] = useState('');
+  const [tempError, setTempError] = useState<string | null>(null);
+  const [bbtPoints, setBbtPoints] = useState<TempPoint[]>([]);
 
   const grid = useMemo(() => monthGrid(view.year, view.month), [view.year, view.month]);
   const starts = useMemo(() => periods.map((p) => p.start), [periods]);
@@ -71,12 +81,33 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
   useEffect(() => {
     let alive = true;
     void repo.getDay(selected).then((d) => {
-      if (alive) setDayData(d);
+      if (alive) {
+        setDayData(d);
+        setTempText(d?.tempCenti !== undefined ? formatTempCenti(d.tempCenti).replace(',', '.') : '');
+        setTempError(null);
+      }
     });
     return () => {
       alive = false;
     };
   }, [selected, refreshKey]);
+
+  useEffect(() => {
+    let alive = true;
+    void repo.listDays().then((days) => {
+      if (!alive) return;
+      const pts: TempPoint[] = [];
+      for (const d of days) {
+        if (d.tempCenti !== undefined) {
+          pts.push({ day: toEpochDay(d.date), tempCenti: d.tempCenti as TempPoint['tempCenti'] });
+        }
+      }
+      setBbtPoints(pts.sort((a, b) => a.day - b.day));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [refreshKey]);
 
   const shiftMonth = (delta: number) => {
     setView((v) => {
@@ -117,6 +148,29 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
     onChanged();
   };
 
+  const saveTemp = async (centi: number | undefined) => {
+    await saveDay({
+      t: 'day',
+      v: 1,
+      date: toISO(selected) as repo.DayPayload['date'],
+      symptoms: dayData?.symptoms ?? [],
+      flow: dayData?.flow,
+      note: dayData?.note,
+      tempCenti: centi,
+    });
+    setNotice(t('bbt.saved'));
+  };
+
+  const submitTemp = async () => {
+    const parsed = parseTempCenti(tempText);
+    if (parsed === null) {
+      setTempError(t('bbt.badValue'));
+      return;
+    }
+    setTempError(null);
+    await saveTemp(parsed);
+  };
+
   const toggleSymptom = async (symptom: string) => {
     const current = dayData?.symptoms ?? [];
     const next = current.includes(symptom)
@@ -129,6 +183,7 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
       symptoms: next,
       flow: dayData?.flow,
       note: dayData?.note,
+      tempCenti: dayData?.tempCenti,
     });
   };
 
@@ -147,6 +202,7 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
       symptoms: dayData?.symptoms ?? [],
       flow,
       note: dayData?.note,
+      tempCenti: dayData?.tempCenti,
     });
   };
 
@@ -174,6 +230,14 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
   };
 
   const weekdayLabels = [0, 1, 2, 3, 4, 5, 6].map((i) => tStatic(`cal.wd${i}` as Parameters<typeof tStatic>[0]));
+
+  const chartPoints = windowSinceCycle(bbtPoints, starts);
+  const bbtAnalysis = analyzeBbt(chartPoints);
+  const chartMin = chartPoints.length ? Math.min(...chartPoints.map((p) => p.tempCenti)) : 0;
+  const chartMax = chartPoints.length ? Math.max(...chartPoints.map((p) => p.tempCenti)) : 1;
+  const chartSpan = Math.max(1, chartMax - chartMin);
+  const toPctY = (v: number) => 92 - ((v - chartMin) / chartSpan) * 80;
+  const toPctX = (idx: number, total: number) => (total <= 1 ? 50 : 4 + (idx / (total - 1)) * 92);
 
   return (
     <main className="screen" data-testid="calendar-screen">
@@ -325,6 +389,40 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
           ))}
         </div>
 
+        <h3>{t('bbt.title')}</h3>
+        <label className="field">
+          {t('bbt.label')}
+          <input
+            value={tempText}
+            onChange={(e) => setTempText(e.target.value)}
+            placeholder={t('bbt.placeholder')}
+            inputMode="decimal"
+            aria-label={t('bbt.label')}
+          />
+        </label>
+        {tempError && (
+          <p className="error-text" role="alert">
+            {tempError}
+          </p>
+        )}
+        <div className="row-actions">
+          <button type="button" className="btn-secondary" onClick={() => void submitTemp()}>
+            {t('bbt.save')}
+          </button>
+          {dayData?.tempCenti !== undefined && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setTempText('');
+                void saveTemp(undefined);
+              }}
+            >
+              {t('bbt.remove')}
+            </button>
+          )}
+        </div>
+
         <label className="field">
           {t('sym.note')}
           <textarea
@@ -353,6 +451,7 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
                 symptoms: dayData?.symptoms ?? [],
                 flow: dayData?.flow,
                 note: note || undefined,
+                tempCenti: dayData?.tempCenti,
               });
             }}
           />
@@ -364,6 +463,48 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
           </button>
         )}
         {!dayData && <p className="muted">{t('cal.noDataDay')}</p>}
+      </section>
+
+      <section className="card" aria-label={t('bbt.chartTitle')}>
+        <h2>{t('bbt.chartTitle')}</h2>
+        {chartPoints.length === 0 ? (
+          <p className="muted">{t('bbt.noData')}</p>
+        ) : (
+          <>
+            <p className="muted">{t('bbt.chartHint')}</p>
+            <svg viewBox="0 0 100 100" className="bbt-chart" role="img" aria-label={t('bbt.chartTitle')}>
+              {bbtAnalysis.last && (
+                <line
+                  x1="0"
+                  y1={toPctY(bbtAnalysis.last.coverlineCenti)}
+                  x2="100"
+                  y2={toPctY(bbtAnalysis.last.coverlineCenti)}
+                  className="bbt-coverline"
+                />
+              )}
+              {chartPoints.map((p, i) => (
+                <circle
+                  key={toISO(p.day)}
+                  cx={toPctX(i, chartPoints.length)}
+                  cy={toPctY(p.tempCenti)}
+                  r="1.6"
+                  className="bbt-point"
+                >
+                  <title>{`${fullDateRu(p.day)} — ${formatTempCenti(p.tempCenti)} °C`}</title>
+                </circle>
+              ))}
+            </svg>
+            {bbtAnalysis.last ? (
+              <>
+                <p>{t('bbt.coverline', { v: formatTempCenti(bbtAnalysis.last.coverlineCenti) })}</p>
+                <p>{t('bbt.confirmed', { date: fullDateRu(bbtAnalysis.last.day) })}</p>
+              </>
+            ) : (
+              <p>{t('bbt.notConfirmed')}</p>
+            )}
+          </>
+        )}
+        <p className="disclaimer">{t('bbt.disclaimer')}</p>
       </section>
     </main>
   );

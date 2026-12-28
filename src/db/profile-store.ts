@@ -11,10 +11,14 @@ import { isEphemeralSession, assertPrimarySession } from './crypto';
 export type { NotifySettings, PackInfo };
 export type { WidgetSettings };
 
+export type Goal = 'cycle' | 'planning' | 'pregnancy';
+
 export interface Profile {
   mode: Mode;
   luteal: number;
   fallbackLength: number;
+  /** Цель наблюдений: обычный цикл, планирование или беременность. */
+  goal: Goal;
   notify: NotifySettings;
   widget: WidgetSettings;
   pack: PackInfo | null;
@@ -40,6 +44,7 @@ export const DEFAULT_ICON_MODE: Profile['iconMode'] = 'default';
 
 export const DEFAULT_PROFILE: Profile = {
   mode: 'natural',
+  goal: 'cycle',
   luteal: 14,
   fallbackLength: 28,
   notify: { ...DEFAULT_NOTIFY },
@@ -87,6 +92,10 @@ function sanitizeIconMode(raw: Profile['iconMode'] | undefined): Profile['iconMo
   return raw === 'calc' || raw === 'notes' ? raw : 'default';
 }
 
+function sanitizeGoal(raw: Goal | undefined): Goal {
+  return raw === 'planning' || raw === 'pregnancy' ? raw : 'cycle';
+}
+
 /**
  * Профиль хранится как обычная зашифрованная запись (payload profile),
  * а не в meta: meta в проекте не шифруется, и режим — тоже личные данные.
@@ -122,6 +131,7 @@ export async function getProfile(): Promise<Profile> {
           mode: p.mode,
           luteal: p.luteal,
           fallbackLength: p.fallbackLength,
+          goal: sanitizeGoal(p.goal),
           notify: sanitizeNotify(p.notify),
           widget: sanitizeWidget(p.widget),
           pack: p.pack ?? null,
@@ -141,6 +151,7 @@ export async function setProfile(profile: Profile): Promise<void> {
     // Только память: настоящая запись профиля не создаётся и не меняется.
     ephemeralProfile = {
       ...profile,
+      goal: sanitizeGoal(profile.goal),
       notify: sanitizeNotify(profile.notify),
       widget: sanitizeWidget(profile.widget),
       autobackup: sanitizeAutobackup(profile.autobackup),
@@ -165,6 +176,7 @@ export async function setProfile(profile: Profile): Promise<void> {
     mode: profile.mode,
     luteal: profile.luteal,
     fallbackLength: profile.fallbackLength,
+    goal: sanitizeGoal(profile.goal),
     notify: sanitizeNotify(profile.notify),
     widget: sanitizeWidget(profile.widget),
     autobackup: sanitizeAutobackup(profile.autobackup),

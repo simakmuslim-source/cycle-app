@@ -72,4 +72,31 @@ describe('db/repo: периоды, дневник, таблетки', () => {
     expect((await repo.getPill(t('2027-03-01'), '21+7'))?.taken).toBe(true);
     expect(await repo.getPill(t('2027-03-01'), '24+4')).toBeNull();
   });
+
+  test('БТТ: температура сохраняется, обновляется и убирается, не ломая день', async () => {
+    await repo.putDay({
+      t: 'day',
+      v: 1,
+      date: '2027-03-05',
+      symptoms: ['Боль'],
+      tempCenti: 3640,
+    });
+    expect((await repo.getDay(t('2027-03-05')))?.tempCenti).toBe(3640);
+
+    // Обновление температуры сохраняет остальные поля дня.
+    await repo.putDay({
+      t: 'day',
+      v: 1,
+      date: '2027-03-05',
+      symptoms: ['Боль'],
+      tempCenti: 3675,
+    });
+    const day = await repo.getDay(t('2027-03-05'));
+    expect(day?.tempCenti).toBe(3675);
+    expect(day?.symptoms).toEqual(['Боль']);
+
+    // Запись без температуры (старый формат) читается как раньше.
+    await repo.putDay({ t: 'day', v: 1, date: '2027-03-06', symptoms: [] });
+    expect((await repo.getDay(t('2027-03-06')))?.tempCenti).toBeUndefined();
+  });
 });

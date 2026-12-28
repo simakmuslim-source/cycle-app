@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Mode } from '../../core/cycle/predict';
 import { exportBackup, importBackup, type BackupFile } from '../../db/crypto';
 import * as repo from '../../db/repo';
-import { getProfile, setProfile, type Profile } from '../../db/profile-store';
+import { getProfile, setProfile, type Goal, type Profile } from '../../db/profile-store';
 import { parseImport } from '../../core/importer';
 import {
   cancelAllNotifications,
@@ -32,6 +32,12 @@ import { pinSlotStore } from '../../db/lock-store';
 import { replaceSecondarySlot, verifyPin } from '../../core/session';
 import { isValidPinFormat, newPinSalt } from '../../core/lock';
 import { isEphemeralSession } from '../../db/crypto';
+
+const GOAL_KEYS: Record<Goal, StaticStringKey> = {
+  cycle: 'goal.cycle',
+  planning: 'goal.planning',
+  pregnancy: 'goal.pregnancy',
+};
 
 const MODE_KEYS: Record<Mode, StaticStringKey> = {
   natural: 'settings.modeNatural',
@@ -517,6 +523,25 @@ export function SettingsScreen({
           {error}
         </p>
       )}
+
+      <section className="card">
+        <h2>{t('goal.label')}</h2>
+        <label className="field">
+          {t('goal.label')}
+          <select
+            value={profile.goal}
+            onChange={(e) => void saveProfile({ ...profile, goal: e.target.value as Goal })}
+          >
+            {(Object.keys(GOAL_KEYS) as Goal[]).map((goal) => (
+              <option key={goal} value={goal}>
+                {tStatic(GOAL_KEYS[goal])}
+              </option>
+            ))}
+          </select>
+        </label>
+        {profile.goal === 'planning' && <p className="muted">{t('goal.planningHint')}</p>}
+        {profile.goal === 'pregnancy' && <p className="muted">{t('goal.pregnancyHint')}</p>}
+      </section>
 
       <section className="card">
         <h2>{t('settings.modeLabel')}</h2>

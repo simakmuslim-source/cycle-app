@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { predict, type Forecast } from '../../core/cycle/predict';
-import { today as todayDay } from '../../core/time';
+import { today as todayDay, toEpochDay } from '../../core/time';
 import * as repo from '../../db/repo';
 import { getProfile, type Profile } from '../../db/profile-store';
 import { t, tStatic, FORECAST_KEY } from '../strings';
-import { rangeRu, days, cycles } from '../format';
+import { rangeRu, days, cycles, fullDateRu } from '../format';
 import { phaseForDay, PHASE_KEY, cycleDayNumber } from '../calendar';
+import { analyzeBbt, formatTempCenti, windowSinceCycle, type TempPoint } from '../../core/bbt';
 
 interface Props {
   onOpenCalendar: () => void;
@@ -19,15 +20,29 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
   const [periods, setPeriods] = useState<repo.PeriodRange[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [showExplain, setShowExplain] = useState(false);
+  const [bbtPoints, setBbtPoints] = useState<TempPoint[]>([]);
+  const [todayTemp, setTodayTemp] = useState<number | undefined>(undefined);
   const now = todayDay();
 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [ps, prof] = await Promise.all([repo.periods(), getProfile()]);
+      const [ps, prof, daysList, todayRec] = await Promise.all([
+        repo.periods(),
+        getProfile(),
+        repo.listDays(),
+        repo.getDay(now),
+      ]);
       if (!alive) return;
       setPeriods(ps);
       setProfile(prof);
+      setTodayTemp(todayRec?.tempCenti);
+      setBbtPoints(
+        daysList
+          .filter((d) => d.tempCenti !== undefined)
+          .map((d) => ({ day: toEpochDay(d.date), tempCenti: d.tempCenti as TempPoint['tempCenti'] }))
+          .sort((a, b) => a.day - b.day),
+      );
       const starts = ps.map((p) => p.start);
       setForecast(
         predict({
@@ -75,6 +90,8 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
   };
 
   const starts = periods.map((p) => p.start);
+  const bbtAnalysis = analyzeBbt(windowSinceCycle(bbtPoints, starts));
+  const isPregnancy = profile?.goal === 'pregnancy';
   const cycleDay = cycleDayNumber(now, starts);
   const phase = phaseForDay(now, periods, forecast);
 
@@ -104,7 +121,12 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
         <p className="tagline">{t('app.tagline')}</p>
       </header>
 
-      {periods.length === 0 ? (
+      {isPregnancy ? (
+        <section className="card hero">
+          <h1>{t('goal.pregnancy')}</h1>
+          <p className="muted">{t('goal.pregnancyHint')}</p>
+        </section>
+      ) : periods.length === 0 ? (
         <section className="card empty-hero">
           <h1>{t('today.empty')}</h1>
           <p>{t('onboard.promise')}</p>
@@ -152,7 +174,7 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
         </p>
       )}
 
-      {forecast && forecast.explain.n > 0 && forecast.status !== 'no-forecast' && (
+      {!isPregnancy && forecast && forecast.explain.n > 0 && forecast.status !== 'no-forecast' && (
         <section className="card">
           <button
             type="button"
@@ -171,6 +193,29 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
               })}
             </p>
           )}
+        </section>
+      )}
+
+      {(profile?.goal === 'planning' || todayTemp !== undefined || bbtPoints.length > 0) && (
+        <section className="card">
+          <h2>{t('today.bbtTitle')}</h2>
+          {todayTemp !== undefined ? (
+            <p>{formatTempCenti(todayTemp)} °C</p>
+          ) : (
+            <p className="muted">{t('today.bbtNone')}</p>
+          )}
+          {bbtAnalysis.last ? (
+            <>
+              <p>{t('bbt.coverline', { v: formatTempCenti(bbtAnalysis.last.coverlineCenti) })}</p>
+              <p>{t('bbt.confirmed', { date: fullDateRu(bbtAnalysis.last.day) })}</p>
+            </>
+          ) : bbtPoints.length > 0 ? (
+            <p>{t('bbt.notConfirmed')}</p>
+          ) : null}
+          <button type="button" className="btn-ghost" onClick={onOpenCalendar}>
+            {t('today.bbtOpenCalendar')}
+          </button>
+          <p className="disclaimer">{t('bbt.disclaimer')}</p>
         </section>
       )}
 

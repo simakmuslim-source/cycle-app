@@ -362,6 +362,24 @@ textarea {
   font-size: 0.9rem;
 }
 
+.bbt-chart {
+  width: 100%;
+  height: 160px;
+  background: var(--surface-2, transparent);
+  border: 1px solid var(--border, transparent);
+  border-radius: 12px;
+}
+
+.bbt-point {
+  fill: var(--accent, currentColor);
+}
+
+.bbt-coverline {
+  stroke: var(--text-2);
+  stroke-width: 0.6;
+  stroke-dasharray: 2 1.5;
+}
+
 .dot {
   display: inline-block;
   width: 12px;
