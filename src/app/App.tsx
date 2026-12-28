@@ -15,6 +15,7 @@ import {
 import { Today } from '../ui/screens/Today';
 import { CalendarScreen } from '../ui/screens/CalendarScreen';
 import { DiaryScreen } from '../ui/screens/DiaryScreen';
+import { AnalyticsScreen } from '../ui/screens/AnalyticsScreen';
 import { PillScreen } from '../ui/screens/PillScreen';
 import { SettingsScreen } from '../ui/screens/SettingsScreen';
 import { LockScreen } from '../ui/screens/LockScreen';
@@ -28,12 +29,13 @@ function pickKeystore(): Keystore {
 }
 
 type Gate = 'loading' | 'unlock' | 'app' | 'set-pin' | 'wiped';
-type Tab = 'today' | 'calendar' | 'diary' | 'more';
+type Tab = 'today' | 'calendar' | 'diary' | 'analytics' | 'more';
 
 const TABS: Array<{ id: Tab; labelKey: StaticStringKey }> = [
   { id: 'today', labelKey: 'nav.today' },
   { id: 'calendar', labelKey: 'nav.calendar' },
   { id: 'diary', labelKey: 'nav.diary' },
+  { id: 'analytics', labelKey: 'nav.analytics' },
   { id: 'more', labelKey: 'nav.more' },
 ];
 
@@ -186,6 +188,7 @@ export function App() {
           onChanged={bump}
         />
       )}
+      {tab === 'analytics' && <AnalyticsScreen refreshKey={refreshKey} />}
       {tab === 'more' && (
         <>
           <nav className="row-actions" aria-label={t('settings.title')} style={{ padding: '12px 16px 0', maxWidth: 640, margin: '0 auto', width: '100%' }}>

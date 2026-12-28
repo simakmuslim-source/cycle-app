@@ -92,6 +92,30 @@
 | `about.*` | О приложении | — | draft | 28.12.2026 |
 | `about.notMedical` | О приложении, стор | юридический | review | 28.12.2026 |
 | `insight.*` | Наблюдения | «не диагноз» — проверить формулировку | review | 28.12.2026 |
+| `analytics.title` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.summary` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.table` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.cycles` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.cycle` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.days` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.median` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.sigma` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.avgPeriod` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.symptoms` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.insights` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.noData` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.trend` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.irregular` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.longPeriod` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.outsideFigo` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.delayed` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.pdfTitle` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.pdfButton` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.pdfHint` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.generated` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `analytics.disclaimer` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `nav.analytics` | Аналитика | «не диагноз» | review | 28.12.2026 |
+| `insight.note` | Аналитика | «не диагноз» | review | 28.12.2026 |
 
 ## Журнал вычиток
 
