@@ -1,24 +1,60 @@
 import { db } from './schema';
 import type { Mode } from '../core/cycle/predict';
-import type { Payload } from './types';
+import type { ISODate, Payload } from './types';
 import { migratePayload } from './types';
 import { open, seal } from './crypto';
+
+import type { NotifySettings, PackInfo } from '../core/notify-plan';
+
+export type { NotifySettings, PackInfo };
 
 export interface Profile {
   mode: Mode;
   luteal: number;
   fallbackLength: number;
+  notify: NotifySettings;
+  pack: PackInfo | null;
 }
+
+export const DEFAULT_NOTIFY: NotifySettings = {
+  cycleEnabled: false,
+  pillEnabled: false,
+  neutral: true,
+  cycleTime: '09:00',
+  pillTime: '09:00',
+  cycleLeadDays: 1,
+};
 
 export const DEFAULT_PROFILE: Profile = {
   mode: 'natural',
   luteal: 14,
   fallbackLength: 28,
+  notify: { ...DEFAULT_NOTIFY },
+  pack: null,
 };
+
+function sanitizeNotify(raw: Profile['notify'] | undefined): NotifySettings {
+  if (!raw) return { ...DEFAULT_NOTIFY };
+  const timeOk = (s: unknown): s is string =>
+    typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+  const lead =
+    typeof raw.cycleLeadDays === 'number' && Number.isFinite(raw.cycleLeadDays)
+      ? Math.min(3, Math.max(1, Math.round(raw.cycleLeadDays)))
+      : DEFAULT_NOTIFY.cycleLeadDays;
+  return {
+    cycleEnabled: raw.cycleEnabled === true,
+    pillEnabled: raw.pillEnabled === true,
+    neutral: raw.neutral !== false,
+    cycleTime: timeOk(raw.cycleTime) ? raw.cycleTime : DEFAULT_NOTIFY.cycleTime,
+    pillTime: timeOk(raw.pillTime) ? raw.pillTime : DEFAULT_NOTIFY.pillTime,
+    cycleLeadDays: lead,
+  };
+}
 
 /**
  * Профиль хранится как обычная зашифрованная запись (payload profile),
  * а не в meta: meta в проекте не шифруется, и режим — тоже личные данные.
+ * Старые записи без notify/pack читаются с дефолтами (по умолчанию всё выключено).
  */
 export async function getProfile(): Promise<Profile> {
   const rows = await db.records.toArray();
@@ -26,13 +62,19 @@ export async function getProfile(): Promise<Profile> {
     try {
       const p = migratePayload(await open<Payload>(r.blob));
       if (p.t === 'profile') {
-        return { mode: p.mode, luteal: p.luteal, fallbackLength: p.fallbackLength };
+        return {
+          mode: p.mode,
+          luteal: p.luteal,
+          fallbackLength: p.fallbackLength,
+          notify: sanitizeNotify(p.notify),
+          pack: p.pack ?? null,
+        };
       }
     } catch {
       // Чужая/повреждённая запись не должна ломать чтение профиля.
     }
   }
-  return { ...DEFAULT_PROFILE };
+  return { ...DEFAULT_PROFILE, notify: { ...DEFAULT_NOTIFY } };
 }
 
 export async function setProfile(profile: Profile): Promise<void> {
@@ -46,6 +88,14 @@ export async function setProfile(profile: Profile): Promise<void> {
       // Повреждённую запись не трогаем.
     }
   }
-  const payload: Payload = { t: 'profile', v: 1, ...profile };
+  const payload: Payload = {
+    t: 'profile',
+    v: 1,
+    mode: profile.mode,
+    luteal: profile.luteal,
+    fallbackLength: profile.fallbackLength,
+    notify: sanitizeNotify(profile.notify),
+    ...(profile.pack ? { pack: { start: profile.pack.start as ISODate, scheme: profile.pack.scheme } } : {}),
+  };
   await db.records.put({ id: crypto.randomUUID(), blob: await seal(payload) });
 }

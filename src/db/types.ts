@@ -6,7 +6,26 @@ export type Payload =
   | { t: 'period'; v: 1; start: ISODate; end: ISODate | null }
   | { t: 'day'; v: 1; date: ISODate; symptoms: string[]; flow?: 0 | 1 | 2 | 3; note?: string }
   | { t: 'pill'; v: 1; date: ISODate; scheme: string; taken: boolean }
-  | { t: 'profile'; v: 1; mode: Mode; luteal: number; fallbackLength: number };
+  | {
+      t: 'profile';
+      v: 1;
+      mode: Mode;
+      luteal: number;
+      fallbackLength: number;
+      /** Настройки напоминаний живут в той же зашифрованной записи профиля. */
+      notify?: {
+        cycleEnabled: boolean;
+        pillEnabled: boolean;
+        neutral: boolean;
+        /** Время напоминания, HH:MM локальное. */
+        cycleTime: string;
+        pillTime: string;
+        /** За сколько дней до окна прогноза предупреждать (1–3). */
+        cycleLeadDays: number;
+      };
+      /** Начало текущей упаковки КОК (ISO) и её схема — источник расписания таблеток. */
+      pack?: { start: ISODate; scheme: string };
+    };
 
 export function naturalKey(p: Payload): string {
   return p.t === 'period'

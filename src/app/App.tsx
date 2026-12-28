@@ -19,6 +19,7 @@ import { PillScreen } from '../ui/screens/PillScreen';
 import { SettingsScreen } from '../ui/screens/SettingsScreen';
 import { LockScreen } from '../ui/screens/LockScreen';
 import { t, tStatic, type StaticStringKey } from '../ui/strings';
+import { syncNotifications } from '../platform/notify';
 
 function pickKeystore(): Keystore {
   // На устройстве — Android Keystore; в веб-витрине/тестах — память-заглушка.
@@ -93,6 +94,13 @@ export function App() {
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [gate, pinEnabled, lockNow]);
+
+  // Напоминания пересчитываются при входе и после любого изменения данных
+  // (refreshKey растёт в onChanged у всех экранов). На вебе — no-op.
+  useEffect(() => {
+    if (gate !== 'app') return;
+    void syncNotifications();
+  }, [gate, refreshKey]);
 
   const disablePin = async () => {
     await clearPinRecord();

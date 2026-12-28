@@ -65,6 +65,18 @@
 | `notify.channelPill` | Настройки канала | приватность | review | 28.12.2026 |
 | `notify.denied` | Настройки | — | draft | 28.12.2026 |
 | `notify.exactOff` | Настройки | — | draft | 28.12.2026 |
+| `notify.title` | Настройки | приватность на локскрине | review | 28.12.2026 |
+| `notify.cycleToggle` | Настройки | — | review | 28.12.2026 |
+| `notify.pillToggle` | Настройки | — | review | 28.12.2026 |
+| `notify.neutralToggle` | Настройки | T-02 | review | 28.12.2026 |
+| `notify.neutralHint` | Настройки | T-02 | review | 28.12.2026 |
+| `notify.cycleTime` | Настройки | — | review | 28.12.2026 |
+| `notify.pillTime` | Настройки | — | review | 28.12.2026 |
+| `notify.leadDays` | Настройки | — | review | 28.12.2026 |
+| `notify.enabled` | Настройки | — | review | 28.12.2026 |
+| `notify.disabled` | Настройки | — | review | 28.12.2026 |
+| `notify.needPermission` | Настройки | — | review | 28.12.2026 |
+| `notify.requestPermission` | Настройки | — | review | 28.12.2026 |
 | `plus.*` | Плюс | оферта, возвраты | review | 28.12.2026 |
 | `err.*` | везде | — | draft | 28.12.2026 |
 | `about.*` | О приложении | — | draft | 28.12.2026 |

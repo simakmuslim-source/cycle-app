@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addDays, today as todayDay, toISO, type EpochDay } from '../../core/time';
 import * as repo from '../../db/repo';
-import { getProfile } from '../../db/profile-store';
+import { getProfile, setProfile } from '../../db/profile-store';
 import { t } from '../strings';
 import { fullDateRu } from '../format';
 
@@ -32,6 +32,13 @@ export function PillScreen({ refreshKey, onChanged }: Props) {
       const prof = await getProfile();
       if (!alive) return;
       setIsCoc(prof.mode === 'coc');
+      if (prof.pack) {
+        setScheme(prof.pack.scheme === '24+4' ? '24+4' : '21+7');
+        const [y, m, d] = prof.pack.start.split('-').map(Number);
+        if (Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d)) {
+          setPackStart((Date.UTC(y, m - 1, d) / 86_400_000) as EpochDay);
+        }
+      }
     })();
     return () => {
       alive = false;
@@ -64,6 +71,12 @@ export function PillScreen({ refreshKey, onChanged }: Props) {
     setPackStart(now);
   };
 
+  const persistPack = async (nextScheme: string, nextStart: EpochDay) => {
+    const prof = await getProfile();
+    await setProfile({ ...prof, pack: { start: toISO(nextStart) as repo.PillPayload['date'], scheme: nextScheme } });
+    onChanged();
+  };
+
   return (
     <main className="screen" data-testid="pill-screen">
       <h1>{t('pill.title')}</h1>
@@ -74,7 +87,11 @@ export function PillScreen({ refreshKey, onChanged }: Props) {
           {t('pill.schemeLabel')}
           <select
             value={scheme}
-            onChange={(e) => setScheme(e.target.value as SchemeName)}
+            onChange={(e) => {
+              const s = e.target.value as SchemeName;
+              setScheme(s);
+              void persistPack(`${SCHEMES[s].active}+${SCHEMES[s].breakDays}`, packStart);
+            }}
           >
             <option value="21+7">{t('pill.scheme217')}</option>
             <option value="24+4">{t('pill.scheme244')}</option>
@@ -88,12 +105,21 @@ export function PillScreen({ refreshKey, onChanged }: Props) {
             onChange={(e) => {
               if (e.target.value) {
                 const [y, m, d] = e.target.value.split('-').map(Number);
-                setPackStart(addDays(todayDay(), 0) && (Date.UTC(y, m - 1, d) / 86_400_000) as EpochDay);
+                const day = (Date.UTC(y, m - 1, d) / 86_400_000) as EpochDay;
+                setPackStart(day);
+                void persistPack(schemeStr, day);
               }
             }}
           />
         </label>
-        <button type="button" className="btn-secondary" onClick={startNewPack}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            startNewPack();
+            void persistPack(schemeStr, now);
+          }}
+        >
           {t('pill.newPack')}
         </button>
         <p className="muted">{t('pill.newPackHint')}</p>

@@ -3,6 +3,15 @@ import type { Mode } from '../../core/cycle/predict';
 import { exportBackup, importBackup, type BackupFile } from '../../db/crypto';
 import * as repo from '../../db/repo';
 import { getProfile, setProfile, type Profile } from '../../db/profile-store';
+import {
+  cancelAllNotifications,
+  exactAlarmAllowed,
+  openExactAlarmSettings,
+  permissionStatus,
+  requestPermission,
+  syncNotifications,
+  type NotifyPermission,
+} from '../../platform/notify';
 import { t, tStatic, STRINGS_VERSION, type StaticStringKey } from '../strings';
 
 const MODE_KEYS: Record<Mode, StaticStringKey> = {
@@ -36,11 +45,19 @@ export function SettingsScreen({
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [perm, setPerm] = useState<NotifyPermission>('unsupported');
+  const [exactOk, setExactOk] = useState(true);
 
   useEffect(() => {
     let alive = true;
     void getProfile().then((p) => {
       if (alive) setProfileState(p);
+    });
+    void permissionStatus().then((s) => {
+      if (alive) setPerm(s);
+    });
+    void exactAlarmAllowed().then((ok) => {
+      if (alive) setExactOk(ok);
     });
     return () => {
       alive = false;
@@ -113,8 +130,50 @@ export function SettingsScreen({
   };
 
   const wipe = async () => {
+    await cancelAllNotifications();
     await repo.destroy();
     onWiped();
+  };
+
+  const saveNotify = async (notify: Profile['notify']) => {
+    if (!profile) return;
+    const next: Profile = { ...profile, notify };
+    await setProfile(next);
+    setProfileState(next);
+    if (!notify.cycleEnabled && !notify.pillEnabled) {
+      await cancelAllNotifications();
+      setNotice(t('notify.disabled'));
+    } else {
+      const { exactWarning } = await syncNotifications();
+      setNotice(exactWarning ? t('notify.exactOff') : t('notify.enabled'));
+    }
+    onChanged();
+  };
+
+  const askPermission = async () => {
+    const status = await requestPermission();
+    setPerm(status);
+    if (status === 'granted' && profile) {
+      await saveNotify(profile.notify);
+    } else if (status === 'denied') {
+      setError(t('notify.denied'));
+    }
+  };
+
+  const toggleNotify = async (patch: Partial<Profile['notify']>) => {
+    if (!profile) return;
+    const next = { ...profile.notify, ...patch };
+    const wantsAny = next.cycleEnabled || next.pillEnabled;
+    if (wantsAny && perm !== 'granted' && perm !== 'unsupported') {
+      // Сначала разрешение — без него система просто не покажет уведомление.
+      const status = await requestPermission();
+      setPerm(status);
+      if (status !== 'granted') {
+        setError(t('notify.needPermission'));
+        return;
+      }
+    }
+    await saveNotify(next);
   };
 
   if (!profile) return <main className="screen" aria-busy="true" />;
@@ -176,6 +235,95 @@ export function SettingsScreen({
             onBlur={() => void saveProfile(profile)}
           />
         </label>
+      </section>
+
+      <section className="card">
+        <h2>{t('notify.title')}</h2>
+        <label className="field">
+          <span>{t('notify.cycleToggle')}</span>
+          <input
+            type="checkbox"
+            checked={profile.notify.cycleEnabled}
+            onChange={(e) => void toggleNotify({ cycleEnabled: e.target.checked })}
+          />
+        </label>
+        <label className="field">
+          <span>{t('notify.pillToggle')}</span>
+          <input
+            type="checkbox"
+            checked={profile.notify.pillEnabled}
+            onChange={(e) => void toggleNotify({ pillEnabled: e.target.checked })}
+          />
+        </label>
+        <label className="field">
+          <span>{t('notify.neutralToggle')}</span>
+          <input
+            type="checkbox"
+            checked={profile.notify.neutral}
+            onChange={(e) => void toggleNotify({ neutral: e.target.checked })}
+          />
+        </label>
+        <p className="muted">{t('notify.neutralHint')}</p>
+        {profile.notify.cycleEnabled && (
+          <>
+            <label className="field">
+              {t('notify.cycleTime')}
+              <input
+                type="time"
+                value={profile.notify.cycleTime}
+                onChange={(e) =>
+                  setProfileState({ ...profile, notify: { ...profile.notify, cycleTime: e.target.value } })
+                }
+                onBlur={() => void saveNotify(profile.notify)}
+              />
+            </label>
+            <label className="field">
+              {t('notify.leadDays')}
+              <select
+                value={profile.notify.cycleLeadDays}
+                onChange={(e) => void saveNotify({ ...profile.notify, cycleLeadDays: Number(e.target.value) })}
+              >
+                <option value={1}>1</option>
+                <option value={2}>2</option>
+                <option value={3}>3</option>
+              </select>
+            </label>
+          </>
+        )}
+        {profile.notify.pillEnabled && (
+          <label className="field">
+            {t('notify.pillTime')}
+            <input
+              type="time"
+              value={profile.notify.pillTime}
+              onChange={(e) =>
+                setProfileState({ ...profile, notify: { ...profile.notify, pillTime: e.target.value } })
+              }
+              onBlur={() => void saveNotify(profile.notify)}
+            />
+          </label>
+        )}
+        {perm === 'denied' && (
+          <>
+            <p className="error-text">{t('notify.denied')}</p>
+            <button type="button" className="btn-secondary" onClick={() => void askPermission()}>
+              {t('notify.requestPermission')}
+            </button>
+          </>
+        )}
+        {perm === 'prompt' && (profile.notify.cycleEnabled || profile.notify.pillEnabled) && (
+          <button type="button" className="btn-secondary" onClick={() => void askPermission()}>
+            {t('notify.requestPermission')}
+          </button>
+        )}
+        {!exactOk && (profile.notify.cycleEnabled || profile.notify.pillEnabled) && (
+          <>
+            <p className="muted">{t('notify.exactOff')}</p>
+            <button type="button" className="btn-secondary" onClick={() => void openExactAlarmSettings()}>
+              {t('notify.exactOff')}
+            </button>
+          </>
+        )}
       </section>
 
       <section className="card" aria-label={t('privacy.title')}>
