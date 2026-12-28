@@ -1,0 +1,6 @@
+node_modules/
+dist/
+coverage/
+android/app/build/
+*.local
+.DS_Store
