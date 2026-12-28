@@ -14,6 +14,10 @@ import {
   type NotifyPermission,
 } from '../../platform/notify';
 import { t, tStatic, STRINGS_VERSION, type StaticStringKey } from '../strings';
+import { HELP_SECTIONS } from '../help';
+import { buildCalendarIcs } from '../../core/ics';
+import { predict } from '../../core/cycle/predict';
+import { today as todayDay, addDays, type EpochDay } from '../../core/time';
 import { clearWidget, syncWidget } from '../../platform/widget';
 
 const MODE_KEYS: Record<Mode, StaticStringKey> = {
@@ -124,6 +128,50 @@ export function SettingsScreen({
       setNotice(t('backup.merged', { n: added }));
       setRestorePassphrase('');
       onChanged();
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportIcs = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const [ps, prof] = await Promise.all([repo.periods(), getProfile()]);
+      const starts = ps.map((x) => x.start);
+      const forecast = predict({
+        starts,
+        today: todayDay(),
+        mode: prof.mode,
+        luteal: prof.luteal,
+        fallbackLength: prof.fallbackLength,
+      });
+      const windows =
+        forecast.from && forecast.to ? [{ from: forecast.from, to: forecast.to }] : [];
+      const periodDays: EpochDay[] = [];
+      for (const per of ps) {
+        const end = per.end ?? per.start;
+        for (let d = per.start; d <= end; d = addDays(d, 1)) periodDays.push(d);
+      }
+      const text = buildCalendarIcs({
+        windows,
+        periodDays,
+        neutralTitle: tStatic('ics.neutralTitle'),
+        periodTitle: tStatic('ics.periodTitle'),
+        stamp: new Date(),
+      });
+      const blob = new Blob([text], { type: 'text/calendar' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cycle-calendar.ics';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice(t('ics.done'));
     } catch {
       setError(t('err.generic'));
     } finally {
@@ -503,6 +551,33 @@ export function SettingsScreen({
             }}
           />
         </label>
+      </section>
+
+      <section className="card">
+        <h2>{t('ics.title')}</h2>
+        <p className="muted">{t('ics.done')}</p>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy}
+          onClick={() => void exportIcs()}
+        >
+          {t('ics.button')}
+        </button>
+      </section>
+
+      <section className="card">
+        <h2>{t('help.title')}</h2>
+        {HELP_SECTIONS.map((sec) => (
+          <div key={sec.titleKey}>
+            <h3>{tStatic(sec.titleKey)}</h3>
+            {sec.bodyKeys.map((k) => (
+              <p key={k} className="muted">
+                {tStatic(k)}
+              </p>
+            ))}
+          </div>
+        ))}
       </section>
 
       <section className="card card--danger">

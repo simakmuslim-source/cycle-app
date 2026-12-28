@@ -1,0 +1,23 @@
+cycle-app
+
+Этот проект распространяется по лицензии MIT (см. LICENSE).
+
+Атрибуции заимствованных данных и идей (код GPL/AGPL-проектов не копировался):
+
+- Mensinator (EmmaTellblom/Mensinator, MIT) — формат выгрузки Flo
+  operationalData.cycles[] с period_start_date/period_end_date и формат
+  Clue measurements.json. Реализация импортёра своя.
+- clue-to-drip (fabfabretti/clue-to-drip, MIT) — таблица конвертации тегов
+  Clue (period flow, pain, feelings, energy, discharge/текстуры) в поля
+  симптомов и выделений. Таблица переписана своими словами под нашу модель.
+- peri (IraSoro/peri, MIT) — сверка базовых формул фаз цикла с документом
+  CALCULATION; формулировки «шанс забеременеть» не переносились.
+- Идеи без кода: приватный .ics-экспорт (ovumcy-web, AGPL), discrete mode и
+  метаданные F-Droid (Mooneva, GPL), симптотермальные правила Sensiplan
+  (drip, GPL — опубликованный метод, не код), edge cases инвалидации ключа
+  Keystore (aparajita/capacitor-secure-storage, MIT — только поведение
+  KeyPermanentlyInvalidatedException).
+
+Шрифты Noto Sans: Copyright (c) 2023 Google LLC, лицензия OFL 1.1
+(прилагается в исходном дистрибутиве шрифтов; используются подмножества,
+собираемые в момент генерации PDF).

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { initCrypto } from '../db/crypto';
+import { initCrypto, restoreDekFromBackup, type BackupFile } from '../db/crypto';
 import { androidKeystore, memoryKeystore, type Keystore } from '../platform/keystore';
+import * as repo from '../db/repo';
 import {
   getLockSettings,
   setLockSettings,
@@ -48,6 +49,11 @@ export function App() {
   const [pinEnabled, setPinEnabled] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [keyInvalidated, setKeyInvalidated] = useState(false);
+  const [recoverPassphrase, setRecoverPassphrase] = useState('');
+  const [recoverBusy, setRecoverBusy] = useState(false);
+  const [recoverError, setRecoverError] = useState<string | null>(null);
+  const [recoverDone, setRecoverDone] = useState(false);
   const lastActivity = useRef(Date.now());
   const keystoreRef = useRef<Keystore | null>(null);
 
@@ -67,8 +73,10 @@ export function App() {
         setPinEnabled(settings.pinEnabled);
         setGate(settings.pinEnabled ? 'unlock' : 'app');
         lastActivity.current = Date.now();
-      } catch {
-        setLoadError(t('err.generic'));
+      } catch (e) {
+        const invalidated = e instanceof Error && e.message === 'err.keyInvalidated';
+        setKeyInvalidated(invalidated);
+        setLoadError(invalidated ? t('err.keyInvalidated') : t('err.generic'));
         setGate('app');
       }
     })();
@@ -131,6 +139,26 @@ export function App() {
     bump();
   };
 
+  const recoverFromBackup = async (file: File) => {
+    if (!keystoreRef.current || recoverPassphrase.length < 8) return;
+    setRecoverBusy(true);
+    setRecoverError(null);
+    try {
+      const parsed = JSON.parse(await file.text()) as BackupFile;
+      await restoreDekFromBackup(keystoreRef.current, parsed, recoverPassphrase);
+      repo.resetCache();
+      setKeyInvalidated(false);
+      setLoadError(null);
+      setRecoverDone(true);
+      setRecoverPassphrase('');
+      bump();
+    } catch {
+      setRecoverError(t('backup.badPassphrase'));
+    } finally {
+      setRecoverBusy(false);
+    }
+  };
+
   if (gate === 'loading') return <main aria-busy="true" className="screen" />;
 
   if (gate === 'wiped') {
@@ -173,6 +201,44 @@ export function App() {
       {loadError && (
         <p className="error-text" role="alert" style={{ margin: 12 }}>
           {loadError}
+        </p>
+      )}
+      {keyInvalidated && (
+        <section className="card" style={{ margin: 12 }}>
+          <h2>{t('err.recoverTitle')}</h2>
+          <p className="muted">{t('err.recoverHint')}</p>
+          {recoverError && (
+            <p className="error-text" role="alert">
+              {recoverError}
+            </p>
+          )}
+          <label className="field">
+            {t('backup.passphrase')}
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={recoverPassphrase}
+              onChange={(e) => setRecoverPassphrase(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            {t('backup.pickFile')}
+            <input
+              type="file"
+              accept="application/json,.json"
+              disabled={recoverBusy || recoverPassphrase.length < 8}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void recoverFromBackup(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </section>
+      )}
+      {recoverDone && (
+        <p className="notice" role="status" style={{ margin: 12 }}>
+          {t('err.recoverDone')}
         </p>
       )}
       {tab === 'today' && (

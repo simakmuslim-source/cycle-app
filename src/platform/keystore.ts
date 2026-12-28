@@ -25,12 +25,27 @@ const native = registerPlugin<{
   isHardwareBacked(): Promise<{ value: boolean }>;
 }>('Keystore');
 
+function keystoreError(e: unknown): Error {
+  const msg = e instanceof Error ? e.message : String(e);
+  // Нативный плагин помечает инвалидацию ключа словом keyInvalidated —
+  // UI покажет восстановление из копии, а не общий отказ.
+  return msg.includes('keyInvalidated') ? new Error('err.keyInvalidated') : e instanceof Error ? e : new Error(msg);
+}
+
 export const androidKeystore: Keystore = {
   async wrap(raw) {
-    return (await native.wrap({ raw: b64(raw) })).wrapped;
+    try {
+      return (await native.wrap({ raw: b64(raw) })).wrapped;
+    } catch (e) {
+      throw keystoreError(e);
+    }
   },
   async unwrap(w) {
-    return unb64((await native.unwrap({ wrapped: w })).raw);
+    try {
+      return unb64((await native.unwrap({ wrapped: w })).raw);
+    } catch (e) {
+      throw keystoreError(e);
+    }
   },
   async isHardwareBacked() {
     return (await native.isHardwareBacked()).value;

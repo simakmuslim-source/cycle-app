@@ -8,6 +8,7 @@ import {
   open,
   exportBackup,
   importBackup,
+  restoreDekFromBackup,
 } from '../../src/db/crypto';
 import { memoryKeystore } from '../../src/platform/keystore';
 import * as repo from '../../src/db/repo';
@@ -70,6 +71,20 @@ describe('db/crypto + db/repo', () => {
     await repo.importPayloads(await importBackup(file, 'фраза'));
     await repo.importPayloads(await importBackup(file, 'фраза'));
     expect((await repo.starts()).length).toBe(1);
+  });
+
+  test('восстановление DEK из бэкапа при мёртвой Keystore-обёртке', async () => {
+    await repo.markStart(toEpochDay('2027-01-05'));
+    const file = await exportBackup('фраза для копии');
+    // Портим обёртку DEK в meta — initCrypto больше не сможет её открыть.
+    const { db } = await import('../../src/db/schema');
+    await db.meta.put({ key: 'dek', value: 'битая-обёртка' });
+    await expect(initCrypto(ks)).rejects.toThrow('err.keyInvalidated');
+    // Восстановление тем же DEK из копии: записи снова читаются.
+    const payloads = await restoreDekFromBackup(ks, file, 'фраза для копии');
+    expect(payloads.length).toBeGreaterThan(0);
+    repo.resetCache();
+    expect(await repo.starts()).toEqual([toEpochDay('2027-01-05')]);
   });
 
   test('после паника-стирания старые блобы не читаются', async () => {

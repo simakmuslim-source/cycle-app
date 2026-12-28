@@ -68,5 +68,14 @@ if (!mainActivity.includes('FLAG_SECURE')) {
   console.error('manifest: FLAG_SECURE отсутствует в MainActivity');
   process.exit(1);
 }
+// Keystore: инвалидация ключа должна помечаться маркером для UI-восстановления.
+const keystoreKt = readFileSync(
+  'android/app/src/main/java/ru/cycleapp/keystore/KeystorePlugin.kt',
+  'utf8',
+);
+if (!keystoreKt.includes('KeyPermanentlyInvalidatedException') || !keystoreKt.includes('keyInvalidated')) {
+  console.error('manifest: KeystorePlugin должен помечать инвалидацию ключа');
+  process.exit(1);
+}
 console.log(`manifest ok (${path}): сеть отсутствует, виджет объявлен, FLAG_SECURE на месте`);
 void globSync;

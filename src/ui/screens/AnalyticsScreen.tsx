@@ -28,6 +28,19 @@ function insightText(ins: Insight): string {
       return t('analytics.outsideFigo', { median: ins.median });
     case 'delayed':
       return t('analytics.delayed', { days: ins.days });
+    case 'symptomCorrelation': {
+      const when =
+        ins.offset < 0
+          ? t('analytics.corrBefore', { n: -ins.offset })
+          : ins.offset === 0
+            ? t('analytics.corrOn')
+            : t('analytics.corrAfter', { n: ins.offset });
+      return t('analytics.correlation', {
+        symptom: ins.symptom,
+        when,
+        share: Math.round(ins.share * 100),
+      });
+    }
   }
 }
 

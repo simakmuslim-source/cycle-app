@@ -36,6 +36,8 @@ export interface Analytics {
   topSymptoms: Array<{ name: string; days: number; share: number }>;
   /** Наблюдения на правилах (строки уже готовы к показу, без диагнозов). */
   insights: Insight[];
+  /** Локальные корреляции симптомов с днём цикла (правила с порогом поддержки). */
+  correlations: SymptomCorrelation[];
   /** Достаточно ли данных для аналитики вообще. */
   enough: boolean;
 }
@@ -45,9 +47,21 @@ export type Insight =
   | { kind: 'irregular'; sigma: number }
   | { kind: 'longPeriod'; avg: number }
   | { kind: 'outsideFigo'; median: number }
-  | { kind: 'delayed'; days: number };
+  | { kind: 'delayed'; days: number }
+  | { kind: 'symptomCorrelation'; symptom: string; offset: number; share: number; cycles: number };
+
+export interface SymptomCorrelation {
+  symptom: string;
+  /** Смещение в днях от начала цикла (отрицательное — до начала). */
+  offset: number;
+  /** Доля циклов, где симптом встретился в этом смещении (0..1). */
+  share: number;
+  /** Сколько циклов с данными вошло в расчёт. */
+  cycles: number;
+}
 
 const WINDOW = 12;
+
 const IRREGULAR_SD = 7;
 
 function median(a: number[]): number | null {
@@ -140,6 +154,65 @@ export function analyze(
     }
   }
 
+  // Корреляции: симптом → смещение от начала цикла. Окна циклов
+  // непересекающиеся: цикл i — [start[i]−3, start[i+1]−3), последний —
+  // [start−3, start+35]. Каждая запись дня относится ровно к одному
+  // циклу, смещения −3…−1 при этом попадают в «свой» будущий цикл.
+  // Знаменатель для симптома — циклы, где в окне есть хотя бы одна
+  // запись дня: без записей «не было симптома» неотличимо от «не
+  // отмечали ничего». Показываем только при поддержке ≥3 циклов
+  // и доле ≥60% таких циклов.
+  const correlations: SymptomCorrelation[] = [];
+  if (sorted.length >= 3) {
+    const dayByEpoch = new Map<EpochDay, Extract<Payload, { t: 'day' }>>();
+    for (const d of days) {
+      const [y, m, dd] = d.date.split('-').map(Number);
+      if (!y || !m || !dd) continue;
+      dayByEpoch.set((Date.UTC(y, m - 1, dd) / 86_400_000) as EpochDay, d);
+    }
+    const hits = new Map<string, Map<number, number>>();
+    const eligibleCycles = new Map<string, number>();
+    for (let ci = 0; ci < sorted.length; ci++) {
+      const start = sorted[ci].start;
+      const lo = addDays(start, -3);
+      const next = sorted[ci + 1]?.start ?? null;
+      const hi = next !== null ? addDays(next, -4) : addDays(start, 35);
+      let hasRecord = false;
+      const seenInCycle = new Map<string, Set<number>>();
+      for (let day = lo; day <= hi; day = addDays(day, 1)) {
+        const rec = dayByEpoch.get(day);
+        if (!rec) continue;
+        hasRecord = true;
+        const offset = diffDays(day, start);
+        for (const sym of rec.symptoms) {
+          let offsets = seenInCycle.get(sym);
+          if (!offsets) { offsets = new Set(); seenInCycle.set(sym, offsets); }
+          offsets.add(offset);
+        }
+      }
+      if (!hasRecord) continue;
+      for (const sym of seenInCycle.keys()) {
+        eligibleCycles.set(sym, (eligibleCycles.get(sym) ?? 0) + 1);
+      }
+      for (const [sym, offsets] of seenInCycle) {
+        let perSym = hits.get(sym);
+        if (!perSym) { perSym = new Map(); hits.set(sym, perSym); }
+        for (const offset of offsets) perSym.set(offset, (perSym.get(offset) ?? 0) + 1);
+      }
+    }
+    for (const [symptom, perOff] of hits) {
+      const denom = eligibleCycles.get(symptom) ?? 0;
+      if (denom < 3) continue;
+      for (const [offset, n] of perOff) {
+        const share = n / denom;
+        if (n >= 3 && share >= 0.6) {
+          correlations.push({ symptom, offset, share: Math.round(share * 100) / 100, cycles: denom });
+        }
+      }
+    }
+    correlations.sort((a, b) => b.share - a.share || Math.abs(a.offset) - Math.abs(b.offset));
+  }
+
   return {
     cyclesTotal: sorted.length,
     recent,
@@ -150,7 +223,19 @@ export function analyze(
     sigma: sigma !== null ? Math.round(sigma * 10) / 10 : null,
     avgPeriodDays,
     topSymptoms,
-    insights,
+    correlations,
+    insights: [
+      ...insights,
+      ...correlations.slice(0, 2).map(
+        (c): Insight => ({
+          kind: 'symptomCorrelation',
+          symptom: c.symptom,
+          offset: c.offset,
+          share: c.share,
+          cycles: c.cycles,
+        }),
+      ),
+    ],
     enough: sorted.length >= 2,
   };
 }

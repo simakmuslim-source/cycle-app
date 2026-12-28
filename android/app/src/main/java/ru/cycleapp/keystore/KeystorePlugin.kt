@@ -42,23 +42,39 @@ class KeystorePlugin : Plugin() {
             .apply { init(spec) }.generateKey()
     }
 
+    private fun rejectKeyError(call: PluginCall, e: Exception) {
+        // Смена блокировки экрана/отпечатка инвалидирует ключ: помечаем
+        // маркером keyInvalidated, чтобы UI предложил восстановление
+        // DEK из резервной копии с парольной фразой.
+        val invalidated = e is android.security.keystore.KeyPermanentlyInvalidatedException
+        call.reject(if (invalidated) "keyInvalidated: ${e.message}" else "keystore: ${e.message}")
+    }
+
     @PluginMethod
     fun wrap(call: PluginCall) {
-        val raw = Base64.decode(call.getString("raw"), Base64.NO_WRAP)
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val out = c.doFinal(raw)
-        call.resolve(JSObject().put("wrapped", Base64.encodeToString(c.iv + out, Base64.NO_WRAP)))
+        try {
+            val raw = Base64.decode(call.getString("raw"), Base64.NO_WRAP)
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+            val out = c.doFinal(raw)
+            call.resolve(JSObject().put("wrapped", Base64.encodeToString(c.iv + out, Base64.NO_WRAP)))
+        } catch (e: Exception) {
+            rejectKeyError(call, e)
+        }
     }
 
     @PluginMethod
     fun unwrap(call: PluginCall) {
-        val buf = Base64.decode(call.getString("wrapped"), Base64.NO_WRAP)
-        // IV хранится префиксом в wrapped (12 байт), как в wrap() выше.
-        val iv = buf.copyOfRange(0, 12)
-        val spec = GCMParameterSpec(128, iv)
-        val dec = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), spec) }
-        val raw = dec.doFinal(buf, 12, buf.size - 12)
-        call.resolve(JSObject().put("raw", Base64.encodeToString(raw, Base64.NO_WRAP)))
+        try {
+            val buf = Base64.decode(call.getString("wrapped"), Base64.NO_WRAP)
+            // IV хранится префиксом в wrapped (12 байт), как в wrap() выше.
+            val iv = buf.copyOfRange(0, 12)
+            val spec = GCMParameterSpec(128, iv)
+            val dec = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), spec) }
+            val raw = dec.doFinal(buf, 12, buf.size - 12)
+            call.resolve(JSObject().put("raw", Base64.encodeToString(raw, Base64.NO_WRAP)))
+        } catch (e: Exception) {
+            rejectKeyError(call, e)
+        }
     }
 
     @PluginMethod

@@ -60,11 +60,47 @@ const mae = maeSum / maeN;
 const coverage = covered / total;
 console.log(`backtest: n=${total} MAE=${mae.toFixed(2)} дн coverage=${(coverage * 100).toFixed(1)}%`);
 
+// --- Отдельные сценарии (идея синтетических наборов с выбросами, cilab-ufersa, MIT) ---
+// Ровный цикл 28 дней; проверяем, что прогноз не «ломается» от одного пропуска
+// (двойная длина) и одного короткого выброса в истории.
+function startsEvery(len: number, n: number): EpochDay[] {
+  let day = toEpochDay('2026-01-01');
+  const out: EpochDay[] = [day];
+  for (let i = 1; i < n; i++) { day = addDays(day, len); out.push(day); }
+  return out;
+}
+const scenarioErrors: string[] = [];
+{
+  const even = startsEvery(28, 8);
+  const f = predict({ starts: even, today: even[even.length - 1] });
+  const actual = addDays(even[even.length - 1], 28);
+  if (f.nextStart === undefined || Math.abs(actual - f.nextStart) > 2) {
+    scenarioErrors.push('сценарий ровного цикла: прогноз отклонился больше чем на 2 дня');
+  }
+  // Пропуск: одна длина 56 вместо 28 в середине истории.
+  const skipped = [...even.slice(0, 4), ...even.slice(4).map((d) => addDays(d, 28))];
+  const fs = predict({ starts: skipped, today: skipped[skipped.length - 1] });
+  const actualS = addDays(skipped[skipped.length - 1], 28);
+  if (fs.nextStart === undefined || Math.abs(actualS - fs.nextStart) > 4) {
+    scenarioErrors.push('сценарий пропуска цикла: прогноз отклонился больше чем на 4 дня');
+  }
+  // Короткий выброс: одна длина 18 вместо 28.
+  const short = [...even.slice(0, 4), ...even.slice(4).map((d) => addDays(d, -10))];
+  const fh = predict({ starts: short, today: short[short.length - 1] });
+  const actualH = addDays(short[short.length - 1], 28);
+  if (fh.nextStart === undefined || Math.abs(actualH - fh.nextStart) > 4) {
+    scenarioErrors.push('сценарий короткого выброса: прогноз отклонился больше чем на 4 дня');
+  }
+}
+if (scenarioErrors.length) console.error(scenarioErrors.join('\n'));
+console.log(`backtest scenarios: ${scenarioErrors.length ? 'FAIL' : 'ok (ровный цикл, пропуск, короткий выброс)'}`);
+
 const errors: string[] = [];
 if (!(mae <= 2.9)) errors.push(`MAE вырос: ${mae.toFixed(2)} > 2.9`);
 if (!(coverage >= 0.75 && coverage <= 0.92)) {
   errors.push(`Покрытие интервала вне 75–92%: ${(coverage * 100).toFixed(1)}%`);
 }
+errors.push(...scenarioErrors);
 if (errors.length) {
   console.error(errors.join('\n'));
   process.exit(1);

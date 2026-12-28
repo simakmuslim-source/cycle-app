@@ -8,7 +8,10 @@
  * 2. Clue: measurements.json — записи {date, type, value}, type "period"
  *    с value.flow. Периоды собираются из подряд идущих дней кровотечения.
  * 3. Flo и подобные: JSON-массивы/объекты с полями даты начала и длительности
- *    (startDate/periodStart/date, duration/length/endDate — в разных комбинациях).
+ *    (startDate/periodStart/date, duration/length/endDate — в разных комбинациях),
+ *    включая реальную выгрузку Flo: { operationalData: { cycles: [...] } }.
+ * 3б. Clue-теги (pain/headache, feelings/sad, discharge/sticky…) переносятся
+ *    в симптомы и выделения дня по таблице clue-to-drip (MIT), а не теряются.
  * 4. CSV: заголовки с датой (date/start/period_start…) и опционально
  *    длительностью, концом, выделениями и заметкой.
  *
@@ -130,8 +133,8 @@ function finalizePeriods(drafts: PeriodDraft[]): { periods: Payload[]; cycles: n
   return { periods, cycles: dedup.length };
 }
 
-const START_KEYS = ['startDate', 'start_date', 'periodStart', 'period_start', 'start', 'date', 'Дата', 'дата'];
-const END_KEYS = ['endDate', 'end_date', 'end', 'Конец', 'конец'];
+const START_KEYS = ['startDate', 'start_date', 'periodStart', 'period_start', 'period_start_date', 'start', 'date', 'Дата', 'дата'];
+const END_KEYS = ['endDate', 'end_date', 'period_end_date', 'end', 'Конец', 'конец'];
 const DUR_KEYS = ['duration', 'length', 'days', 'Длительность', 'длительность'];
 const NOTE_KEYS = ['note', 'notes', 'comment', 'Заметка', 'заметка', 'Комментарий', 'комментарий'];
 
@@ -199,12 +202,93 @@ function parseOwn(data: Record<string, unknown>): ImportResult {
   return { payloads, cycles, skipped, skippedReasons: reasons, detected: 'own' };
 }
 
+/**
+ * Маппинг тегов Clue в наши симптомы/выделения. Таблица — по conversion rules
+ * проекта clue-to-drip (MIT): pain/*, feelings/*, energy/*, discharge/*.
+ * Неизвестные теги не выдумываем: симптомом становится сам ярлык тега,
+ * чтобы данные не терялись молча.
+ */
+const CLUE_FLOW: Record<string, 0 | 1 | 2 | 3> = {
+  light: 1,
+  medium: 2,
+  heavy: 3,
+  very_heavy: 3,
+  spotting: 1,
+};
+
+/**
+ * Discharge-теги Clue — это НЕ сила кровотечения, а текстура выделений.
+ * По таблице clue-to-drip (MIT) они уходят в поле mucus, которого у нас
+ * нет, поэтому честно переносим их в flow дня: none→0, sticky/creamy→1,
+ * egg_white→2. atypical не угадываем — станет симптомом как есть.
+ */
+const CLUE_DISCHARGE_FLOW: Record<string, 0 | 1 | 2> = {
+  none: 0,
+  sticky: 1,
+  creamy: 1,
+  egg_white: 2,
+};
+
+const CLUE_SYMPTOM: Record<string, string> = {
+  period_cramps: 'Боль',
+  lower_back: 'Боль',
+  breast_tenderness: 'Боль',
+  headache: 'Головная боль',
+  ovulation: 'Боль',
+  migraine: 'Головная боль',
+  migraine_with_aura: 'Головная боль',
+  sad: 'Настроение',
+  happy: 'Настроение',
+  angry: 'Настроение',
+  anxious: 'Настроение',
+  indifferent: 'Настроение',
+  energetic: 'Энергия',
+  fully_energized: 'Энергия',
+  tired: 'Энергия',
+  exhausted: 'Энергия',
+  nauseous: 'Боль',
+};
+
+function mapClueTag(
+  type: string,
+  value: Record<string, unknown>,
+  rawValue: unknown,
+): { symptom?: string; flow?: 0 | 1 | 2 | 3 } {
+  const tag =
+    typeof value.tag === 'string'
+      ? value.tag
+      : typeof value.option === 'string'
+        ? value.option
+        : typeof value.name === 'string'
+          ? value.name
+          : typeof value.label === 'string'
+            ? value.label
+            : typeof rawValue === 'string'
+              ? rawValue
+              : null;
+  if (!tag) return {};
+  const t = tag.toLowerCase().trim();
+  if (type === 'discharge') {
+    const flow = CLUE_DISCHARGE_FLOW[t];
+    if (flow !== undefined) return { flow };
+    return { symptom: tag };
+  }
+  if (type === 'period') {
+    const flow = CLUE_FLOW[t];
+    if (flow !== undefined) return { flow };
+  }
+  const symptom = CLUE_SYMPTOM[t];
+  if (symptom) return { symptom };
+  // Неизвестный тег сохраняем как есть — пользователь увидит его в дневнике.
+  return { symptom: tag };
+}
+
 /** Clue-подобный формат: массив {date, type, value} или {measurements: [...]}. */
 function parseClueLike(items: unknown[]): ImportResult {
   let skipped = 0;
   const reasons: string[] = [];
   const bleedingDays: EpochDay[] = [];
-  const dayNotes = new Map<string, { symptoms: string[]; note?: string }>();
+  const dayNotes = new Map<string, { symptoms: string[]; note?: string; flow?: 0 | 1 | 2 | 3 }>();
 
   for (const raw of items) {
     if (typeof raw !== 'object' || raw === null) {
@@ -224,22 +308,42 @@ function parseClueLike(items: unknown[]): ImportResult {
       const flow = typeof value.flow === 'string' ? value.flow.toLowerCase() : '';
       if (flow === '' || flow === 'none' || flow === 'no' || flow === 'нет') continue;
       bleedingDays.push(day);
-    } else if (type === 'note' || type === 'symptom' || type === 'symptoms') {
+      const mappedFlow = CLUE_FLOW[flow];
+      if (mappedFlow !== undefined) {
+        const iso = toISO(day);
+        const entry = dayNotes.get(iso) ?? { symptoms: [] as string[], flow: undefined as 0 | 1 | 2 | 3 | undefined };
+        entry.flow = mappedFlow;
+        dayNotes.set(iso, entry);
+      }
+    } else if (
+      type === 'note' ||
+      type === 'symptom' ||
+      type === 'symptoms' ||
+      type === 'pain' ||
+      type === 'feelings' ||
+      type === 'energy' ||
+      type === 'discharge' ||
+      type === 'digestion' ||
+      type === 'sex_life' ||
+      type === 'mind' ||
+      type === 'sleep'
+    ) {
       const iso = toISO(day);
-      const entry = dayNotes.get(iso) ?? { symptoms: [] };
-      const label =
-        typeof value.name === 'string'
-          ? value.name
-          : typeof value.label === 'string'
-            ? value.label
-            : typeof r.value === 'string'
-              ? r.value
-              : null;
-      if (label) entry.symptoms.push(label);
+      const entry = dayNotes.get(iso) ?? { symptoms: [] as string[], flow: undefined as 0 | 1 | 2 | 3 | undefined };
+      const mapped = mapClueTag(type, value, r.value);
+      if (mapped.symptom) entry.symptoms.push(mapped.symptom);
+      if (mapped.flow !== undefined) entry.flow = mapped.flow;
       dayNotes.set(iso, entry);
+    } else if (type === 'temperature' || type === 'bbt' || type === 'weight' || type === 'tests') {
+      // Температура/вес/тесты приложение не хранит (БТТ — отдельный будущий
+      // модуль). Честно считаем пропуском с причиной, а не молчим.
+      skipped++;
+      if (reasons.length < MAX_SKIPPED_REASONS) reasons.push('неподдерживаемая категория записи (температура/вес/тесты)');
+    } else if (type !== '') {
+      skipped++;
+      if (reasons.length < MAX_SKIPPED_REASONS) reasons.push('неподдерживаемая категория записи');
     }
-    // Остальные типы (температура, вес и т.п.) сознательно пропускаем:
-    // приложение их не хранит. Это не «потеря», а неподдерживаемая категория.
+    // Остальные типы без type — пропуск без шума.
   }
 
   bleedingDays.sort((a, b) => a - b);
@@ -260,6 +364,7 @@ function parseClueLike(items: unknown[]): ImportResult {
       v: 1,
       date: iso as ISODate,
       symptoms: entry.symptoms,
+      ...(entry.flow !== undefined ? { flow: entry.flow } : {}),
       ...(entry.note ? { note: entry.note } : {}),
     });
   }
@@ -444,7 +549,15 @@ export function parseImport(text: string): ImportResult {
     if (typeof data === 'object' && data !== null && !Array.isArray(data)) {
       const obj = data as Record<string, unknown>;
       if (obj.format === 'cycle-export') return parseOwn(obj);
+      // Реальная выгрузка Flo: { operationalData: { cycles: [...] } }
+      // (формат подтверждён по Mensinator, MIT). Ищем циклы в operationalData.
+      const op = obj.operationalData;
+      const opCycles =
+        typeof op === 'object' && op !== null && Array.isArray((op as Record<string, unknown>).cycles)
+          ? ((op as Record<string, unknown>).cycles as unknown[])
+          : null;
       const nested =
+        opCycles ||
         (Array.isArray(obj.measurements) && obj.measurements) ||
         (Array.isArray(obj.periods) && obj.periods) ||
         (Array.isArray(obj.cycles) && obj.cycles) ||

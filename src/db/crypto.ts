@@ -29,7 +29,13 @@ const importDek = (raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
 export async function initCrypto(ks: Keystore): Promise<void> {
   const row = await db.meta.get('dek');
   if (row) {
-    dek = await importDek((await ks.unwrap(row.value as string)) as Uint8Array<ArrayBuffer>);
+    try {
+      dek = await importDek((await ks.unwrap(row.value as string)) as Uint8Array<ArrayBuffer>);
+    } catch {
+      // Ключ Keystore инвалидирован (смена блокировки экрана и т.п.):
+      // данные на месте, но открыть их может только резервная копия.
+      throw new Error('err.keyInvalidated');
+    }
     return;
   }
   const fresh = await crypto.subtle.generateKey(
@@ -105,7 +111,43 @@ export async function exportBackup(passphrase: string): Promise<BackupFile> {
   };
 }
 
-/** Неверная фраза или подмена файла → исключение до записи в БД. */
+/**
+ * Восстановление DEK из бэкапа, когда Keystore-обёртка больше не
+ * открывается (ключ инвалидирован сменой блокировки экрана и т.п.).
+ * Расшифровываем DEK парольной фразой, проверяем все записи, и только
+ * потом оборачиваем тот же DEK свежим Keystore-ключом. Старые записи
+ * при этом не перешифровываются и не теряются.
+ */
+export async function restoreDekFromBackup(
+  ks: Keystore,
+  file: BackupFile,
+  passphrase: string,
+): Promise<Payload[]> {
+  if (file.format !== 'cycle-backup' || file.v !== 1) {
+    throw new Error('backup: неизвестный формат');
+  }
+  const kek = await kekFrom(passphrase, unb64(file.kdf.salt), file.kdf.iterations);
+  const backupDek = await crypto.subtle.unwrapKey(
+    'raw',
+    unb64(file.wrap.ct),
+    kek,
+    { name: 'AES-GCM', iv: unb64(file.wrap.iv) },
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt'],
+  );
+  // Проверка до записи: все записи бэкапа открываются этим DEK.
+  const payloads = await Promise.all(file.records.map((b) => openWith<Payload>(backupDek, b)));
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', backupDek)) as Uint8Array<ArrayBuffer>;
+  try {
+    await db.meta.put({ key: 'dek', value: await ks.wrap(raw) });
+  } finally {
+    raw.fill(0);
+  }
+  dek = backupDek;
+  return payloads;
+}
+
 export async function importBackup(
   file: BackupFile,
   passphrase: string,

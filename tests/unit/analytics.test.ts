@@ -101,3 +101,71 @@ describe('pdf', () => {
     expect(tailText).toContain('trailer');
   });
 });
+
+describe('analytics: корреляции симптомов', () => {
+  test('симптом за 2 дня до начала в ≥60% циклов даёт наблюдение', () => {
+    const periods = [
+      { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },
+      { start: toEpochDay('2027-01-29'), end: toEpochDay('2027-02-02') },
+      { start: toEpochDay('2027-02-26'), end: toEpochDay('2027-03-02') },
+      { start: toEpochDay('2027-03-26'), end: toEpochDay('2027-03-30') },
+    ];
+    const days = [
+      { t: 'day' as const, v: 1 as const, date: '2026-12-30' as const, symptoms: ['Головная боль'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-01-27' as const, symptoms: ['Головная боль'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-02-24' as const, symptoms: ['Головная боль'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-03-24' as const, symptoms: ['Головная боль'] },
+    ];
+    const a = analyze(periods, days, toEpochDay('2027-04-01'));
+    const corr = a.correlations.find((c) => c.symptom === 'Головная боль' && c.offset === -2);
+    expect(corr).toBeTruthy();
+    expect(a.insights.some((i) => i.kind === 'symptomCorrelation')).toBe(true);
+  });
+
+  test('запись за 2 дня до начала не считается дважды в соседних циклах', () => {
+    const periods = [
+      { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },
+      { start: toEpochDay('2027-01-29'), end: toEpochDay('2027-02-02') },
+      { start: toEpochDay('2027-02-26'), end: toEpochDay('2027-03-02') },
+      { start: toEpochDay('2027-03-26'), end: toEpochDay('2027-03-30') },
+    ];
+    // Головная боль только за 2 дня до ПЕРВОГО цикла: одного попадания мало.
+    const days = [
+      { t: 'day' as const, v: 1 as const, date: '2026-12-30' as const, symptoms: ['Головная боль'] },
+    ];
+    const a = analyze(periods, days, toEpochDay('2027-04-01'));
+    expect(a.correlations.some((c) => c.symptom === 'Головная боль')).toBe(false);
+  });
+
+  test('последний открытый цикл учитывается со смещением +5', () => {
+    const periods = [
+      { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },
+      { start: toEpochDay('2027-01-29'), end: toEpochDay('2027-02-02') },
+      { start: toEpochDay('2027-02-26'), end: toEpochDay('2027-03-02') },
+      { start: toEpochDay('2027-03-26'), end: toEpochDay('2027-03-30') },
+    ];
+    const days = [
+      { t: 'day' as const, v: 1 as const, date: '2027-01-06' as const, symptoms: ['Сон'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-02-03' as const, symptoms: ['Сон'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-03-03' as const, symptoms: ['Сон'] },
+      { t: 'day' as const, v: 1 as const, date: '2027-03-31' as const, symptoms: ['Сон'] },
+    ];
+    const a = analyze(periods, days, toEpochDay('2027-04-01'));
+    const corr = a.correlations.find((c) => c.symptom === 'Сон' && c.offset === 5);
+    expect(corr).toBeTruthy();
+    expect(corr?.cycles).toBe(4);
+  });
+
+  test('редкий симптом наблюдение не даёт', () => {
+    const periods = [
+      { start: toEpochDay('2027-01-01'), end: toEpochDay('2027-01-05') },
+      { start: toEpochDay('2027-01-29'), end: toEpochDay('2027-02-02') },
+      { start: toEpochDay('2027-02-26'), end: toEpochDay('2027-03-02') },
+    ];
+    const days = [
+      { t: 'day' as const, v: 1 as const, date: '2027-01-10' as const, symptoms: ['Разовое'] },
+    ];
+    const a = analyze(periods, days, toEpochDay('2027-03-10'));
+    expect(a.insights.some((i) => i.kind === 'symptomCorrelation')).toBe(false);
+  });
+});

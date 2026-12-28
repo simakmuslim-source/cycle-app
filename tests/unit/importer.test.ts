@@ -52,7 +52,8 @@ describe('importer: Clue-подобный JSON', () => {
     const result = parseImport(clue);
     expect(result.detected).toBe('clue-like');
     expect(result.cycles).toBe(2);
-    expect(result.skipped).toBe(1);
+    // Пропуски: битая дата + неподдерживаемая температура — честно в отчёте.
+    expect(result.skipped).toBe(2);
     expect(result.payloads).toContainEqual({ t: 'period', v: 1, start: '2027-01-05', end: '2027-01-07' });
     expect(result.payloads).toContainEqual({ t: 'period', v: 1, start: '2027-02-02', end: '2027-02-02' });
     expect(result.payloads).toContainEqual(
@@ -155,5 +156,65 @@ describe('importer: мусор и свойства', () => {
       ),
       { numRuns: 40 },
     );
+  });
+});
+
+describe('importer: реальные форматы Flo и Clue (аудит референсов)', () => {
+  test('Flo: operationalData.cycles с period_start_date/period_end_date', () => {
+    const text = JSON.stringify({
+      operationalData: {
+        cycles: [
+          { period_start_date: '2027-01-05', period_end_date: '2027-01-09' },
+          { period_start_date: '2027-02-02', period_end_date: '2027-02-06' },
+        ],
+      },
+    });
+    const r = parseImport(text);
+    expect(r.detected).toBe('flo-like');
+    expect(r.cycles).toBe(2);
+    const periods = r.payloads.filter((p) => p.t === 'period');
+    expect(periods).toHaveLength(2);
+  });
+
+  test('Clue: теги pain/feelings/discharge переносятся в симптомы и выделения', () => {
+    const text = JSON.stringify([
+      { date: '2027-03-01', type: 'period', value: { flow: 'medium' } },
+      { date: '2027-03-01', type: 'pain', value: { tag: 'headache' } },
+      { date: '2027-03-02', type: 'feelings', value: { tag: 'sad' } },
+      { date: '2027-03-03', type: 'discharge', value: { tag: 'sticky' } },
+      { date: '2027-03-04', type: 'energy', value: { tag: 'tired' } },
+    ]);
+    const r = parseImport(text);
+    expect(r.detected).toBe('clue-like');
+    const days = r.payloads.filter((p) => p.t === 'day');
+    const byDate = new Map(days.map((d) => [d.t === 'day' ? d.date : '', d]));
+    const d1 = byDate.get('2027-03-01');
+    expect(d1 && d1.t === 'day' ? d1.symptoms : []).toContain('Головная боль');
+    const d3 = byDate.get('2027-03-03');
+    // sticky → flow 1 по таблице clue-to-drip (текстура, не сила кровотечения).
+    expect(d3 && d3.t === 'day' ? d3.flow : undefined).toBe(1);
+    // period/flow medium привязывается к дню периода.
+    expect(d1 && d1.t === 'day' ? d1.flow : undefined).toBe(2);
+  });
+
+  test('Clue: неподдерживаемые категории честно считаются пропуском', () => {
+    const text = JSON.stringify([
+      { date: '2027-03-01', type: 'temperature', value: { celsius: 36.6 } },
+      { date: '2027-03-01', type: 'period', value: { flow: 'medium' } },
+    ]);
+    const r = parseImport(text);
+    expect(r.cycles).toBe(1);
+    expect(r.skipped).toBeGreaterThanOrEqual(1);
+    expect(r.skippedReasons.length).toBeGreaterThan(0);
+  });
+
+  test('Clue: неизвестный тег не теряется, а становится симптомом как есть', () => {
+    const text = JSON.stringify([
+      { date: '2027-03-01', type: 'pain', value: { tag: 'shooting_pain' } },
+    ]);
+    const r = parseImport(text);
+    const days = r.payloads.filter((p) => p.t === 'day');
+    expect(days).toHaveLength(1);
+    expect(days[0].t === 'day' ? days[0].symptoms : []).toContain('shooting_pain');
   });
 });

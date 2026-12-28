@@ -6,6 +6,11 @@ import { buildOwnExport } from '../core/importer';
 
 let cache: Map<string, { id: string; p: Payload }> | null = null;
 
+/** Сброс кеша расшифрованных записей после смены DEK (восстановление из копии). */
+export function resetCache(): void {
+  cache = null;
+}
+
 export async function load(): Promise<Map<string, { id: string; p: Payload }>> {
   if (cache) return cache;
   const rows = await db.records.toArray();
