@@ -2,6 +2,7 @@ import { db } from './schema';
 import { seal, open, wipeAll } from './crypto';
 import { migratePayload, naturalKey, type ISODate, type Payload } from './types';
 import { toEpochDay, toISO, type EpochDay } from '../core/time';
+import { buildOwnExport } from '../core/importer';
 
 let cache: Map<string, { id: string; p: Payload }> | null = null;
 
@@ -153,6 +154,16 @@ export async function importPayloads(
     }
   }
   return { added, skipped };
+}
+
+/**
+ * Открытый экспорт истории (без парольной фразы): периоды и дни в JSON.
+ * Это НЕ резервная копия: файл не шифруется, его читают и другие приложения.
+ */
+export async function exportOwn(): Promise<string> {
+  const m = await load();
+  const all = [...m.values()].map((r) => r.p);
+  return buildOwnExport(all, all);
 }
 
 export async function destroy(): Promise<void> {

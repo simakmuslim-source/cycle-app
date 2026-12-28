@@ -3,6 +3,7 @@ import type { Mode } from '../../core/cycle/predict';
 import { exportBackup, importBackup, type BackupFile } from '../../db/crypto';
 import * as repo from '../../db/repo';
 import { getProfile, setProfile, type Profile } from '../../db/profile-store';
+import { parseImport } from '../../core/importer';
 import {
   cancelAllNotifications,
   exactAlarmAllowed,
@@ -133,6 +134,58 @@ export function SettingsScreen({
     await cancelAllNotifications();
     await repo.destroy();
     onWiped();
+  };
+
+  const importHistory = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const text = await file.text();
+      const result = parseImport(text);
+      if (result.detected === 'unknown' || result.payloads.length === 0) {
+        setError(t('import.fail'));
+        return;
+      }
+      const { added, skipped } = await repo.importPayloads(result.payloads);
+      const totalSkipped = skipped + result.skipped;
+      void added;
+      setNotice(t('import.result', { n: result.cycles, m: totalSkipped }));
+      if (result.skippedReasons.length) {
+        setNotice((prev) =>
+          prev
+            ? `${prev} ${t('import.reason', { list: result.skippedReasons.join('; ') })}`
+            : prev,
+        );
+      }
+      onChanged();
+    } catch {
+      setError(t('import.fail'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportOwnHistory = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const text = await repo.exportOwn();
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cycle-history.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice(t('import.exportOwnDone'));
+    } catch {
+      setError(t('err.generic'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const saveNotify = async (notify: Profile['notify']) => {
@@ -343,6 +396,32 @@ export function SettingsScreen({
             {t('lock.enable')}
           </button>
         )}
+      </section>
+
+      <section className="card">
+        <h2>{t('import.title')}</h2>
+        <p className="muted">{t('import.hint')}</p>
+        <label className="field">
+          {t('import.pick')}
+          <input
+            type="file"
+            accept=".json,.csv,application/json,text/csv"
+            disabled={busy}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void importHistory(f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy}
+          onClick={() => void exportOwnHistory()}
+        >
+          {t('import.exportOwn')}
+        </button>
       </section>
 
       <section className="card">
