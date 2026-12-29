@@ -99,4 +99,57 @@ describe('db/repo: периоды, дневник, таблетки', () => {
     await repo.putDay({ t: 'day', v: 1, date: '2027-03-06', symptoms: [] });
     expect((await repo.getDay(t('2027-03-06')))?.tempCenti).toBeUndefined();
   });
+
+  test('tempPoints: только дни с температурой, по возрастанию, без дневника', async () => {
+    await repo.putDay({ t: 'day', v: 1, date: '2027-03-07', symptoms: [], tempCenti: 3650 });
+    await repo.putDay({ t: 'day', v: 1, date: '2027-03-05', symptoms: ['Боль'] });
+    await repo.putDay({ t: 'day', v: 1, date: '2027-03-06', symptoms: [], tempCenti: 3640 });
+    await repo.markStart(t('2027-03-01'));
+    expect(await repo.tempPoints()).toEqual([
+      { day: t('2027-03-06'), tempCenti: 3640 },
+      { day: t('2027-03-07'), tempCenti: 3650 },
+    ]);
+  });
+
+  test('кэш производных выборок инвалидируется после записи, обновления и удаления', async () => {
+    await repo.putDay({ t: 'day', v: 1, date: '2027-04-01', symptoms: [], tempCenti: 3600 });
+    expect(await repo.tempPoints()).toHaveLength(1);
+    expect(await repo.listDays()).toHaveLength(1);
+    expect(await repo.starts()).toEqual([]);
+
+    // Повторные чтения без изменений отдают тот же снимок.
+    expect(await repo.tempPoints()).toBe(await repo.tempPoints());
+
+    await repo.putDay({ t: 'day', v: 1, date: '2027-04-02', symptoms: [], tempCenti: 3610 });
+    expect(await repo.tempPoints()).toHaveLength(2);
+    expect(await repo.listDays()).toHaveLength(2);
+
+    await repo.putDay({ t: 'day', v: 1, date: '2027-04-02', symptoms: [], tempCenti: 3620 });
+    expect((await repo.tempPoints())[1].tempCenti).toBe(3620);
+
+    await repo.removeDay(t('2027-04-02'));
+    expect(await repo.tempPoints()).toHaveLength(1);
+    expect(await repo.listDays()).toHaveLength(1);
+
+    await repo.markStart(t('2027-04-10'));
+    expect(await repo.starts()).toEqual([t('2027-04-10')]);
+    expect(await repo.periods()).toHaveLength(1);
+    await repo.removeStart(t('2027-04-10'));
+    expect(await repo.starts()).toEqual([]);
+    expect(await repo.periods()).toEqual([]);
+  });
+
+  test('пакетный импорт: добавляет записи и пропускает неизвестные версии', async () => {
+    const res = await repo.importPayloads([
+      { t: 'day', v: 1, date: '2027-05-01', symptoms: [], tempCenti: 3630 },
+      { t: 'day', v: 1, date: '2027-05-02', symptoms: [] },
+      { t: 'period', v: 1, start: '2027-05-10', end: null },
+      // Неизвестная версия полезной нагрузки — запись пропускается.
+      { t: 'day', v: 99, date: '2027-05-03', symptoms: [] } as never,
+    ]);
+    expect(res).toEqual({ added: 3, skipped: 1 });
+    expect(await repo.tempPoints()).toEqual([{ day: t('2027-05-01'), tempCenti: 3630 }]);
+    expect(await repo.listDays()).toHaveLength(2);
+    expect(await repo.starts()).toEqual([t('2027-05-10')]);
+  });
 });

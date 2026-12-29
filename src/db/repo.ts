@@ -3,6 +3,7 @@ import { seal, open, wipeAll, isEphemeralSession, assertPrimarySession } from '.
 import { migratePayload, naturalKey, type ISODate, type Payload } from './types';
 import { toEpochDay, toISO, type EpochDay } from '../core/time';
 import { buildOwnExport } from '../core/importer';
+import type { TempPoint } from '../core/bbt';
 import * as ephemeral from './ephemeral-repo';
 
 /**
@@ -19,10 +20,40 @@ import * as ephemeral from './ephemeral-repo';
 
 let cache: Map<string, { id: string; p: Payload }> | null = null;
 
+/**
+ * Версия данных и кэш производных выборок (Sprint 15).
+ * Каждая запись/удаление увеличивает версию; выборки (периоды, дни,
+ * точки БТТ) пересобираются только при смене версии. Возвращаемые
+ * массивы — замороженные снимки на версию: вызывающие не должны их
+ * мутировать (экраны только читают и сортируют копии при необходимости).
+ * Кэш живёт только в памяти процесса и сбрасывается вместе с `cache`.
+ */
+let dataVersion = 0;
+let derivedCache: {
+  version: number;
+  periods?: PeriodRange[];
+  starts?: EpochDay[];
+  days?: DayPayload[];
+  temps?: TempPoint[];
+} | null = null;
+
 /** Сброс кеша расшифрованных записей после смены DEK (восстановление из копии). */
 export function resetCache(): void {
   cache = null;
+  dataVersion++;
+  derivedCache = null;
   ephemeral.resetEphemeralRepo();
+}
+
+function touch(): void {
+  dataVersion++;
+}
+
+function derived() {
+  if (!derivedCache || derivedCache.version !== dataVersion) {
+    derivedCache = { version: dataVersion };
+  }
+  return derivedCache;
 }
 
 async function loadPrimary(): Promise<Map<string, { id: string; p: Payload }>> {
@@ -49,6 +80,7 @@ export async function upsert(p: Payload): Promise<void> {
   const id = m.get(k)?.id ?? crypto.randomUUID();
   await db.records.put({ id, blob: await seal(p) });
   m.set(k, { id, p });
+  touch();
 }
 
 export async function remove(p: Payload): Promise<void> {
@@ -58,17 +90,22 @@ export async function remove(p: Payload): Promise<void> {
   if (!row) return;
   await db.records.delete(row.id);
   m.delete(naturalKey(p));
+  touch();
 }
 
 /** Единственное место, где ISO превращается в EpochDay. */
 export async function starts(): Promise<EpochDay[]> {
   if (isEphemeralSession()) return ephemeral.starts();
+  if (derived().starts) return derived().starts as EpochDay[];
   const m = await loadPrimary();
-  return [...m.values()]
+  // После await версия могла смениться (параллельная запись): снимок
+  // пишем в актуальный объект кэша, а не в захваченный до загрузки.
+  derived().starts = [...m.values()]
     .map((r) => r.p)
     .filter((p): p is Extract<Payload, { t: 'period' }> => p.t === 'period')
     .map((p) => toEpochDay(p.start))
     .sort((a, b) => a - b);
+  return derived().starts as EpochDay[];
 }
 
 export const markStart = (d: EpochDay): Promise<void> =>
@@ -82,8 +119,9 @@ export interface PeriodRange {
 /** Все периоды одним отсортированным списком — для календаря и фаз. */
 export async function periods(): Promise<PeriodRange[]> {
   if (isEphemeralSession()) return ephemeral.periods();
+  if (derived().periods) return derived().periods as PeriodRange[];
   const m = await loadPrimary();
-  return [...m.values()]
+  derived().periods = [...m.values()]
     .map((r) => r.p)
     .filter((p): p is Extract<Payload, { t: 'period' }> => p.t === 'period')
     .map((p) => ({
@@ -91,6 +129,7 @@ export async function periods(): Promise<PeriodRange[]> {
       end: p.end ? toEpochDay(p.end) : null,
     }))
     .sort((a, b) => a.start - b.start);
+  return derived().periods as PeriodRange[];
 }
 
 /** Период, содержащий день, или null. */
@@ -153,11 +192,29 @@ export async function removeDay(day: EpochDay): Promise<void> {
 /** Дневник целиком, от новых к старым — для вкладки «Дневник». */
 export async function listDays(): Promise<DayPayload[]> {
   if (isEphemeralSession()) return ephemeral.listDays();
+  if (derived().days) return derived().days as DayPayload[];
   const m = await loadPrimary();
-  return [...m.values()]
+  derived().days = [...m.values()]
     .map((r) => r.p)
     .filter((p): p is DayPayload => p.t === 'day')
     .sort((a, b) => (a.date < b.date ? 1 : -1));
+  return derived().days as DayPayload[];
+}
+
+/**
+ * Точки БТТ по возрастанию дня — специализированный запрос для графиков
+ * (Sprint 15): экранам «Сегодня» и календаря не нужен весь дневник с
+ * симптомами и заметками, только температура по дням.
+ */
+export async function tempPoints(): Promise<TempPoint[]> {
+  if (isEphemeralSession()) return ephemeral.tempPoints();
+  if (derived().temps) return derived().temps as TempPoint[];
+  const days = await listDays();
+  derived().temps = days
+    .filter((p) => p.tempCenti !== undefined)
+    .map((p) => ({ day: toEpochDay(p.date), tempCenti: p.tempCenti as TempPoint['tempCenti'] }))
+    .sort((a, b) => a.day - b.day);
+  return derived().temps as TempPoint[];
 }
 
 export type PillPayload = Extract<Payload, { t: 'pill' }>;
@@ -177,15 +234,38 @@ export async function importPayloads(
   list: Payload[],
 ): Promise<{ added: number; skipped: number }> {
   if (isEphemeralSession()) return ephemeral.importPayloads(list);
+  // Пакетная запись (Sprint 15): все записи шифруются заранее, затем
+  // пишутся одной транзакцией IndexedDB вместо отдельной транзакции
+  // на каждую запись. Семантика added/skipped прежняя: запись с
+  // неизвестной версией пропускается, остальные импортируются.
+  const m = await loadPrimary();
   let added = 0;
   let skipped = 0;
+  const rows: { id: string; blob: Awaited<ReturnType<typeof seal>> }[] = [];
   for (const p of list) {
     try {
-      await upsert(migratePayload(p));
+      const migrated = migratePayload(p);
+      const k = naturalKey(migrated);
+      const id = m.get(k)?.id ?? crypto.randomUUID();
+      rows.push({ id, blob: await seal(migrated) });
+      m.set(k, { id, p: migrated });
       added++;
     } catch {
       skipped++;
     }
+  }
+  if (rows.length > 0) {
+    try {
+      await db.records.bulkPut(rows);
+    } catch (e) {
+      // Запись не состоялась, а in-memory карта уже обновлена: сбрасываем
+      // её, чтобы следующее чтение честно перечитало базу с диска.
+      cache = null;
+      dataVersion++;
+      derivedCache = null;
+      throw e;
+    }
+    touch();
   }
   return { added, skipped };
 }
@@ -207,4 +287,6 @@ export async function destroy(): Promise<void> {
   assertPrimarySession('destroy');
   await wipeAll();
   cache = null;
+  dataVersion++;
+  derivedCache = null;
 }

@@ -12,8 +12,35 @@
 import { migratePayload, naturalKey, type ISODate, type Payload } from './types';
 import { toEpochDay, toISO, type EpochDay } from '../core/time';
 import { buildOwnExport } from '../core/importer';
+import type { TempPoint } from '../core/bbt';
 
 let mem: Map<string, { id: string; p: Payload }> | null = null;
+
+/**
+ * Версия данных и кэш производных выборок — та же схема, что в основном
+ * репозитории (Sprint 15): выборки пересобираются только при смене
+ * версии. Паритет с repo.ts обязателен, иначе экраны вели бы себя
+ * по-разному в основной и запасной сессиях.
+ */
+let dataVersion = 0;
+let derivedCache: {
+  version: number;
+  periods?: PeriodRange[];
+  starts?: EpochDay[];
+  days?: DayPayload[];
+  temps?: TempPoint[];
+} | null = null;
+
+function touch(): void {
+  dataVersion++;
+}
+
+function derived() {
+  if (!derivedCache || derivedCache.version !== dataVersion) {
+    derivedCache = { version: dataVersion };
+  }
+  return derivedCache;
+}
 
 function store(): Map<string, { id: string; p: Payload }> {
   if (!mem) mem = new Map();
@@ -23,6 +50,8 @@ function store(): Map<string, { id: string; p: Payload }> {
 /** Полностью забыть контекст запасной сессии (блокировка, выход). */
 export function resetEphemeralRepo(): void {
   mem = null;
+  dataVersion++;
+  derivedCache = null;
 }
 
 export async function load(): Promise<Map<string, { id: string; p: Payload }>> {
@@ -34,19 +63,23 @@ export async function upsert(p: Payload): Promise<void> {
   const k = naturalKey(p);
   const id = m.get(k)?.id ?? crypto.randomUUID();
   m.set(k, { id, p: migratePayload(p) });
+  touch();
 }
 
 export async function remove(p: Payload): Promise<void> {
   store().delete(naturalKey(p));
+  touch();
 }
 
 export async function starts(): Promise<EpochDay[]> {
+  if (derived().starts) return derived().starts as EpochDay[];
   const m = store();
-  return [...m.values()]
+  derived().starts = [...m.values()]
     .map((r) => r.p)
     .filter((p): p is Extract<Payload, { t: 'period' }> => p.t === 'period')
     .map((p) => toEpochDay(p.start))
     .sort((a, b) => a - b);
+  return derived().starts as EpochDay[];
 }
 
 export const markStart = (d: EpochDay): Promise<void> =>
@@ -58,8 +91,9 @@ export interface PeriodRange {
 }
 
 export async function periods(): Promise<PeriodRange[]> {
+  if (derived().periods) return derived().periods as PeriodRange[];
   const m = store();
-  return [...m.values()]
+  derived().periods = [...m.values()]
     .map((r) => r.p)
     .filter((p): p is Extract<Payload, { t: 'period' }> => p.t === 'period')
     .map((p) => ({
@@ -67,6 +101,7 @@ export async function periods(): Promise<PeriodRange[]> {
       end: p.end ? toEpochDay(p.end) : null,
     }))
     .sort((a, b) => a.start - b.start);
+  return derived().periods as PeriodRange[];
 }
 
 export async function periodContaining(day: EpochDay): Promise<PeriodRange | null> {
@@ -120,11 +155,24 @@ export async function removeDay(day: EpochDay): Promise<void> {
 }
 
 export async function listDays(): Promise<DayPayload[]> {
+  if (derived().days) return derived().days as DayPayload[];
   const m = store();
-  return [...m.values()]
+  derived().days = [...m.values()]
     .map((r) => r.p)
     .filter((p): p is DayPayload => p.t === 'day')
     .sort((a, b) => (a.date < b.date ? 1 : -1));
+  return derived().days as DayPayload[];
+}
+
+/** Точки БТТ по возрастанию дня — паритет с основным репозиторием. */
+export async function tempPoints(): Promise<TempPoint[]> {
+  if (derived().temps) return derived().temps as TempPoint[];
+  const days = await listDays();
+  derived().temps = days
+    .filter((p) => p.tempCenti !== undefined)
+    .map((p) => ({ day: toEpochDay(p.date), tempCenti: p.tempCenti as TempPoint['tempCenti'] }))
+    .sort((a, b) => a.day - b.day);
+  return derived().temps as TempPoint[];
 }
 
 export type PillPayload = Extract<Payload, { t: 'pill' }>;
@@ -164,4 +212,6 @@ export async function exportOwn(): Promise<string> {
 /** Очистка только памяти запасной сессии. Настоящую базу не трогает никогда. */
 export async function destroy(): Promise<void> {
   mem = null;
+  dataVersion++;
+  derivedCache = null;
 }

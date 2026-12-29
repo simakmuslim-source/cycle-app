@@ -204,6 +204,48 @@ describe('deniability: запасная сессия ничего постоян
     resetEphemeralProfile();
   });
 
+  test('tempPoints в запасной сессии: паритет и инвалидация кэша без диска', async () => {
+    await initCrypto(ks);
+    await repo.putDay({
+      t: 'day',
+      v: 1,
+      date: '2027-01-05',
+      symptoms: [],
+      tempCenti: 3650,
+    });
+    const before = await snapshotDb();
+
+    initEphemeralSession();
+    repo.resetCache();
+    resetEphemeralProfile();
+
+    // Настоящие температурные точки в запасной сессии не видны.
+    expect(await repo.tempPoints()).toEqual([]);
+
+    await repo.putDay({
+      t: 'day',
+      v: 1,
+      date: '2027-02-03',
+      symptoms: [],
+      tempCenti: 3640,
+    });
+    await repo.putDay({ t: 'day', v: 1, date: '2027-02-02', symptoms: [] });
+    expect(await repo.tempPoints()).toEqual([
+      { day: toEpochDay('2027-02-03'), tempCenti: 3640 },
+    ]);
+
+    await repo.removeDay(toEpochDay('2027-02-03'));
+    expect(await repo.tempPoints()).toEqual([]);
+
+    const after = await snapshotDb();
+    expect(after.records).toEqual(before.records);
+    expect(after.meta).toEqual(before.meta);
+
+    clearEphemeralSession();
+    resetEphemeralProfile();
+    repo.resetCache();
+  });
+
   test('постоянные операции в запасной сессии запрещены и ничего не меняют', async () => {
     await initCrypto(ks);
     await repo.markStart(toEpochDay('2027-01-05'));

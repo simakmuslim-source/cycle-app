@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { predict, type Forecast } from '../../core/cycle/predict';
-import { today as todayDay, toEpochDay } from '../../core/time';
+import { today as todayDay } from '../../core/time';
 import * as repo from '../../db/repo';
 import { getProfile, type Profile } from '../../db/profile-store';
 import { t, tStatic, FORECAST_KEY } from '../strings';
@@ -27,22 +27,18 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [ps, prof, daysList, todayRec] = await Promise.all([
+      const [ps, prof, temps, todayRec] = await Promise.all([
         repo.periods(),
         getProfile(),
-        repo.listDays(),
+        repo.tempPoints(),
         repo.getDay(now),
       ]);
       if (!alive) return;
       setPeriods(ps);
       setProfile(prof);
       setTodayTemp(todayRec?.tempCenti);
-      setBbtPoints(
-        daysList
-          .filter((d) => d.tempCenti !== undefined)
-          .map((d) => ({ day: toEpochDay(d.date), tempCenti: d.tempCenti as TempPoint['tempCenti'] }))
-          .sort((a, b) => a.day - b.day),
-      );
+      // Специализированная выдача БТТ (Sprint 15): без полного дневника.
+      setBbtPoints(temps);
       const starts = ps.map((p) => p.start);
       setForecast(
         predict({

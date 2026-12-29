@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { predict, type Forecast } from '../../core/cycle/predict';
-import { today as todayDay, toEpochDay, toISO, type EpochDay } from '../../core/time';
+import { today as todayDay, toISO, type EpochDay } from '../../core/time';
 import * as repo from '../../db/repo';
 import { getProfile } from '../../db/profile-store';
 import { t, tStatic } from '../strings';
@@ -94,15 +94,10 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
 
   useEffect(() => {
     let alive = true;
-    void repo.listDays().then((days) => {
-      if (!alive) return;
-      const pts: TempPoint[] = [];
-      for (const d of days) {
-        if (d.tempCenti !== undefined) {
-          pts.push({ day: toEpochDay(d.date), tempCenti: d.tempCenti as TempPoint['tempCenti'] });
-        }
-      }
-      setBbtPoints(pts.sort((a, b) => a.day - b.day));
+    // Специализированная выдача БТТ (Sprint 15): график не тянет весь
+    // дневник с симптомами и заметками.
+    void repo.tempPoints().then((pts) => {
+      if (alive) setBbtPoints(pts);
     });
     return () => {
       alive = false;
