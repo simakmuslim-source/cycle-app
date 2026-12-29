@@ -7,6 +7,15 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Подпись релиза (Sprint 16): только через переменные окружения, ключ
+// и пароли никогда не попадают в репозиторий. Без них собирается
+// unsigned APK (годится для проверки, не для стора).
+def releaseKeystore = System.getenv('CYCLE_KEYSTORE')
+def releaseAlias = System.getenv('CYCLE_KEY_ALIAS')
+def releaseStorePassword = System.getenv('CYCLE_STORE_PASSWORD')
+def releaseKeyPassword = System.getenv('CYCLE_KEY_PASSWORD')
+def hasReleaseSigning = releaseKeystore && releaseAlias && releaseStorePassword && releaseKeyPassword
+
 android {
     namespace = "ru.cycleapp.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -22,10 +31,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword releaseStorePassword
+                keyAlias releaseAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

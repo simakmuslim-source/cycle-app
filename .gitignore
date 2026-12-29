@@ -6,3 +6,9 @@ android/app/build/
 .DS_Store
 
 *.tsbuildinfo
+
+# Релизная подпись (Sprint 16): ключ и его артефакты — никогда в git.
+*.keystore
+*.jks
+keystore.properties
+release/
