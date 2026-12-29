@@ -231,23 +231,36 @@ export function CalendarScreen({ refreshKey, onChanged }: Props) {
 
   const weekdayLabels = [0, 1, 2, 3, 4, 5, 6].map((i) => tStatic(`cal.wd${i}` as Parameters<typeof tStatic>[0]));
 
-  const chartPoints = windowSinceCycle(bbtPoints, starts);
-  const bbtAnalysis = analyzeBbt(chartPoints);
-  const chartMin = chartPoints.length ? Math.min(...chartPoints.map((p) => p.tempCenti)) : 0;
-  const chartMax = chartPoints.length ? Math.max(...chartPoints.map((p) => p.tempCenti)) : 1;
-  const chartSpan = Math.max(1, chartMax - chartMin);
-  const toPctY = (v: number) => 92 - ((v - chartMin) / chartSpan) * 80;
-  const toPctX = (idx: number, total: number) => (total <= 1 ? 50 : 4 + (idx / (total - 1)) * 92);
+  // График БТТ мемоизируем: ввод температуры/заметки не должен пересчитывать
+  // окно и анализ на каждый рендер листа дня.
+  const chart = useMemo(() => {
+    const points = windowSinceCycle(bbtPoints, starts);
+    const analysis = analyzeBbt(points);
+    const min = points.length ? Math.min(...points.map((p) => p.tempCenti)) : 0;
+    const max = points.length ? Math.max(...points.map((p) => p.tempCenti)) : 1;
+    const span = Math.max(1, max - min);
+    return {
+      points,
+      analysis,
+      toPctY: (v: number) => 92 - ((v - min) / span) * 80,
+      toPctX: (idx: number, total: number) => (total <= 1 ? 50 : 4 + (idx / (total - 1)) * 92),
+    };
+  }, [bbtPoints, starts]);
+  const { points: chartPoints, analysis: bbtAnalysis, toPctY, toPctX } = chart;
 
   return (
     <main className="screen" data-testid="calendar-screen">
       <div className="cal-head">
         <button type="button" className="btn-ghost" onClick={() => shiftMonth(-1)} aria-label={t('cal.prev')}>
-          ‹
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
         <h1>{monthTitle(view.year, view.month)}</h1>
         <button type="button" className="btn-ghost" onClick={() => shiftMonth(1)} aria-label={t('cal.next')}>
-          ›
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
       <button

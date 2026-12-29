@@ -340,15 +340,23 @@ textarea {
   background: var(--period-soft);
   border-color: var(--period);
   font-weight: 700;
+  /* Маркер не только цветом: нижняя полоса видна и без различения оттенков. */
+  box-shadow: inset 0 -3px 0 var(--period);
 }
 
 .cal-cell--forecast {
   background: var(--fertile-soft);
+  /* Прогноз — пунктирная рамка: форма отличается от сплошных маркеров. */
+  border-style: dashed;
+  border-color: var(--fertile);
 }
 
 .cal-cell--ovulation {
   background: var(--ovulation-soft);
   border-color: var(--ovulation);
+  /* Овуляция — двойная рамка: третий различимый контур. */
+  outline: 1px dashed var(--ovulation);
+  outline-offset: -4px;
 }
 
 .legend {
@@ -475,4 +483,74 @@ textarea {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* ---------- скелетоны загрузки (Sprint 14) ---------- */
+
+.skeleton {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  margin: 12px 0;
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton--head {
+  height: 34px;
+  width: 45%;
+  border-radius: var(--radius-sm);
+}
+
+.skeleton--hero {
+  height: 190px;
+}
+
+.skeleton--card {
+  height: 110px;
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---------- кольцо цикла на «Сегодня» (Sprint 14) ----------
+   Показывает только день цикла и долю пройденного типичного цикла.
+   Это не прогноз датой: окно начала по-прежнему текстом-интервалом. */
+
+.hero-ring {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.cycle-ring {
+  flex: none;
+}
+
+.cycle-ring-track {
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 10;
+}
+
+.cycle-ring-progress {
+  fill: none;
+  stroke: var(--period);
+  stroke-width: 10;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: stroke-dashoffset 0.4s ease;
+}
+
+.cycle-ring-text {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  text-anchor: middle;
 }

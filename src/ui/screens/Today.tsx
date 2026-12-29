@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { predict, type Forecast } from '../../core/cycle/predict';
 import { today as todayDay, toEpochDay } from '../../core/time';
 import * as repo from '../../db/repo';
@@ -89,11 +89,48 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
     if (ok) await reload();
   };
 
-  const starts = periods.map((p) => p.start);
-  const bbtAnalysis = analyzeBbt(windowSinceCycle(bbtPoints, starts));
+  const starts = useMemo(() => periods.map((p) => p.start), [periods]);
+  // Анализ БТТ мемоизируем по входным данным: пересчёт на каждый рендер
+  // (например, при открытии «Как я считаю») не нужен.
+  const bbtAnalysis = useMemo(
+    () => analyzeBbt(windowSinceCycle(bbtPoints, starts)),
+    [bbtPoints, starts],
+  );
   const isPregnancy = profile?.goal === 'pregnancy';
   const cycleDay = cycleDayNumber(now, starts);
   const phase = phaseForDay(now, periods, forecast);
+
+  // Кольцо цикла: день внутри типичной длины из объяснения прогноза.
+  // Это визуализация пройденной доли, а НЕ дата: окно начала по-прежнему
+  // показываем только текстом-интервалом ниже. При беременности, КОК и
+  // пустых данных кольцо не рисуем вовсе.
+  const ring =
+    !isPregnancy &&
+    cycleDay !== null &&
+    forecast &&
+    forecast.status !== 'no-forecast' &&
+    forecast.explain.n > 0 &&
+    forecast.explain.center > 0
+      ? {
+          fraction: Math.min(1, Math.max(0, (cycleDay - 1) / forecast.explain.center)),
+          day: cycleDay,
+        }
+      : null;
+  const RING_R = 34;
+  const RING_C = 2 * Math.PI * RING_R;
+
+  // Данные ещё не загружены: показываем скелетон, а не пустой экран и не
+  // «0 записей». Скелетон не содержит данных — в запасной сессии он
+  // выглядит так же, как в основной.
+  if (!profile) {
+    return (
+      <main className="screen" data-testid="today-screen" aria-busy="true">
+        <div className="skeleton skeleton--head" aria-hidden="true" />
+        <div className="skeleton skeleton--hero" aria-hidden="true" />
+        <div className="skeleton skeleton--card" aria-hidden="true" />
+      </main>
+    );
+  }
 
   const forecastText = (): string => {
     if (!forecast) return t('forecast.cold0');
@@ -136,8 +173,40 @@ export function Today({ onOpenCalendar, onOpenDiary, refreshKey }: Props) {
         </section>
       ) : (
         <section className="card hero">
-          {cycleDay !== null && <h1>{t('today.day', { n: cycleDay })}</h1>}
-          {phase !== 'none' && <p className="phase">{tStatic(PHASE_KEY[phase])}</p>}
+          {ring ? (
+            <div className="hero-ring">
+              <svg
+                className="cycle-ring"
+                viewBox="0 0 84 84"
+                width="84"
+                height="84"
+                role="img"
+                aria-label={t('today.day', { n: ring.day })}
+              >
+                <circle className="cycle-ring-track" cx="42" cy="42" r={RING_R} />
+                <circle
+                  className="cycle-ring-progress"
+                  cx="42"
+                  cy="42"
+                  r={RING_R}
+                  strokeDasharray={RING_C}
+                  strokeDashoffset={RING_C * (1 - ring.fraction)}
+                />
+                <text className="cycle-ring-text" x="42" y="47">
+                  {ring.day}
+                </text>
+              </svg>
+              <div>
+                <h1>{t('today.day', { n: cycleDay as number })}</h1>
+                {phase !== 'none' && <p className="phase">{tStatic(PHASE_KEY[phase])}</p>}
+              </div>
+            </div>
+          ) : (
+            <>
+              {cycleDay !== null && <h1>{t('today.day', { n: cycleDay })}</h1>}
+              {phase !== 'none' && <p className="phase">{tStatic(PHASE_KEY[phase])}</p>}
+            </>
+          )}
           {forecast?.from && forecast?.to && forecast.status !== 'no-forecast' && (
             <p className="next-start">
               {t('today.nextStart', { range: rangeRu(forecast.from, forecast.to) })}

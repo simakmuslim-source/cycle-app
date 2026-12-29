@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { analyze, type Analytics, type Insight } from '../../core/analytics';
-import { buildDoctorPdf, type PdfFontData } from '../../core/pdf';
+import type { PdfFontData } from '../../core/pdf';
 import { today as todayDay, toISO } from '../../core/time';
 import * as repo from '../../db/repo';
 import { t } from '../strings';
@@ -79,6 +79,9 @@ export function AnalyticsScreen({ refreshKey }: Props) {
     setError(null);
     try {
       const fonts = await loadFonts();
+      // PDF-генератор нужен только по кнопке: грузим отдельным чанком,
+      // чтобы не раздувать первый экран (бюджет initial JS).
+      const { buildDoctorPdf } = await import('../../core/pdf');
       const blob = buildDoctorPdf(
         data,
         {
@@ -110,7 +113,15 @@ export function AnalyticsScreen({ refreshKey }: Props) {
     }
   };
 
-  if (!data) return <main className="screen" aria-busy="true" data-testid="analytics-screen" />;
+  if (!data)
+    return (
+      <main className="screen" aria-busy="true" data-testid="analytics-screen">
+        <div className="skeleton skeleton--head" aria-hidden="true" />
+        <div className="skeleton skeleton--card" aria-hidden="true" />
+        <div className="skeleton skeleton--card" aria-hidden="true" />
+        <div className="skeleton skeleton--card" aria-hidden="true" />
+      </main>
+    );
 
   return (
     <main className="screen" data-testid="analytics-screen">

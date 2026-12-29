@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   initCrypto,
   initEphemeralSession,
@@ -22,16 +22,43 @@ import {
   type LockState,
 } from '../core/lock';
 import { Today } from '../ui/screens/Today';
-import { CalendarScreen } from '../ui/screens/CalendarScreen';
-import { DiaryScreen } from '../ui/screens/DiaryScreen';
-import { AnalyticsScreen } from '../ui/screens/AnalyticsScreen';
-import { PillScreen } from '../ui/screens/PillScreen';
-import { SettingsScreen } from '../ui/screens/SettingsScreen';
 import { LockScreen } from '../ui/screens/LockScreen';
 import { t, tStatic, type StaticStringKey } from '../ui/strings';
 import { syncNotifications } from '../platform/notify';
 import { syncWidget } from '../platform/widget';
 import { syncAutobackup, forgetBackupPassphrase } from '../platform/autobackup-sync';
+
+// Экраны вне первого кадра — отдельными чанками: начальный JS меньше,
+// первый экран (Today + Lock) не ждёт остальные вкладки.
+// LockScreen остаётся в основном чанке: он нужен до разблокировки,
+// и задержка его загрузки означала бы пустой экран при старте.
+const CalendarScreen = lazy(() =>
+  import('../ui/screens/CalendarScreen').then((m) => ({ default: m.CalendarScreen })),
+);
+const DiaryScreen = lazy(() =>
+  import('../ui/screens/DiaryScreen').then((m) => ({ default: m.DiaryScreen })),
+);
+const AnalyticsScreen = lazy(() =>
+  import('../ui/screens/AnalyticsScreen').then((m) => ({ default: m.AnalyticsScreen })),
+);
+const PillScreen = lazy(() =>
+  import('../ui/screens/PillScreen').then((m) => ({ default: m.PillScreen })),
+);
+const SettingsScreen = lazy(() =>
+  import('../ui/screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
+);
+
+/** Заглушка на время загрузки чанка/данных: никаких данных не показывает. */
+function ScreenSkeleton() {
+  return (
+    <main className="screen" aria-busy="true">
+      <div className="skeleton skeleton--head" aria-hidden="true" />
+      <div className="skeleton skeleton--hero" aria-hidden="true" />
+      <div className="skeleton skeleton--card" aria-hidden="true" />
+      <div className="skeleton skeleton--card" aria-hidden="true" />
+    </main>
+  );
+}
 
 function pickKeystore(): Keystore {
   // На устройстве — Android Keystore; в веб-витрине/тестах — память-заглушка.
@@ -307,6 +334,7 @@ export function App() {
           {t('err.recoverDone')}
         </p>
       )}
+      <Suspense fallback={<ScreenSkeleton />}>
       {tab === 'today' && (
         <Today
           refreshKey={refreshKey}
@@ -359,6 +387,7 @@ export function App() {
         </>
       )}
 
+      </Suspense>
       <nav className="bottom-nav" aria-label={t('app.name')}>
         {TABS.map((item) => (
           <button
